@@ -24,7 +24,11 @@ function resolveMigrationsDir(cliArg?: string): string {
 function createMigrator(db: Kysely<unknown>, migrationsDir: string): Migrator {
   return new Migrator({
     db,
-    provider: new FileMigrationProvider({ fs, path, migrationFolder: migrationsDir }),
+    provider: new FileMigrationProvider({
+      fs,
+      path,
+      migrationFolder: migrationsDir,
+    }),
   });
 }
 
@@ -223,7 +227,9 @@ async function main(): Promise<void> {
     case "down": {
       const steps = arg ? parseInt(arg, 10) : 1;
       if (Number.isNaN(steps) || steps < 1) {
-        console.error("Invalid step count for 'down' — must be a positive integer.");
+        console.error(
+          "Invalid step count for 'down' — must be a positive integer.",
+        );
         process.exit(1);
       }
       await migrateDown(migrationsDir, steps);

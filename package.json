@@ -16,10 +16,7 @@
   "bin": {
     "kysely-pg": "./dist/cli/main.js"
   },
-  "files": [
-    "dist",
-    "README.md"
-  ],
+  "files": ["dist", "README.md"],
   "scripts": {
     "build": "tsc",
     "build:watch": "tsc --watch",
@@ -30,6 +27,7 @@
     "pluralize": "^8.0.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.4.7",
     "@types/node": "^22.0.0",
     "@types/pg": "^8.16.0",
     "@types/pluralize": "^0.0.33",

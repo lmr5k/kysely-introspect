@@ -41,18 +41,12 @@ switch (command) {
     console.info("kysely-pg — Kysely + PostgreSQL toolkit");
     console.info("=".repeat(60));
     console.info("\nCommands:");
-    console.info(
-      "  migrate up                   Run all pending migrations",
-    );
+    console.info("  migrate up                   Run all pending migrations");
     console.info(
       "  migrate down [N]             Roll back N migrations (default 1)",
     );
-    console.info(
-      "  migrate status               Show applied/pending status",
-    );
-    console.info(
-      "  migrate to <name|none>       Migrate to a specific target",
-    );
+    console.info("  migrate status               Show applied/pending status");
+    console.info("  migrate to <name|none>       Migrate to a specific target");
     console.info(
       "  create-migration <name>      Create a new timestamped migration file",
     );

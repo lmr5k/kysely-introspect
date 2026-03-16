@@ -120,7 +120,9 @@ function createDbConnection(): Kysely<any> {
   });
 }
 
-async function getGeneratedColumns(db: Kysely<any>): Promise<Map<string, boolean>> {
+async function getGeneratedColumns(
+  db: Kysely<any>,
+): Promise<Map<string, boolean>> {
   const rows = await db
     .selectFrom("information_schema.columns as c")
     .select([
@@ -158,7 +160,10 @@ async function getEnumTypes(db: Kysely<any>): Promise<EnumType[]> {
     enumMap.get(row.name)!.push(row.value);
   }
 
-  return Array.from(enumMap.entries()).map(([name, values]) => ({ name, values }));
+  return Array.from(enumMap.entries()).map(([name, values]) => ({
+    name,
+    values,
+  }));
 }
 
 async function introspectDatabase(
@@ -216,7 +221,9 @@ function mapDataType(dataType: string, enumTypes: EnumType[]): string {
 function isTimestampColumn(col: ColumnMetadata): boolean {
   return (
     col.hasDefaultValue &&
-    (col.name === "created_at" || col.name === "updated_at" || col.name === "deleted_at")
+    (col.name === "created_at" ||
+      col.name === "updated_at" ||
+      col.name === "deleted_at")
   );
 }
 
@@ -263,7 +270,10 @@ function generateDatabaseFile(
           const dbDir = nodePath.dirname(
             nodePath.resolve(process.cwd(), config.output.database),
           );
-          const enumsAbs = nodePath.resolve(process.cwd(), config.output.enums!);
+          const enumsAbs = nodePath.resolve(
+            process.cwd(),
+            config.output.enums!,
+          );
           let rel = nodePath.relative(dbDir, enumsAbs).replace(/\.ts$/, ".js");
           if (!rel.startsWith(".")) rel = `./${rel}`;
           return rel;
@@ -346,7 +356,9 @@ async function main(): Promise<void> {
   try {
     console.info("Introspecting database...");
     const { tables, enums } = await introspectDatabase(db, config);
-    console.info(`Found ${tables.length} table(s) and ${enums.length} enum(s).`);
+    console.info(
+      `Found ${tables.length} table(s) and ${enums.length} enum(s).`,
+    );
 
     // Write enums file (if separate output configured)
     if (config.output.enums) {
