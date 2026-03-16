@@ -1,0 +1,370 @@
+#!/usr/bin/env node
+
+/** biome-ignore-all lint/suspicious/noExplicitAny: Kysely needs any — schema is unknown at codegen time */
+
+import "dotenv/config";
+
+import { writeFileSync } from "node:fs";
+import * as nodePath from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool } from "pg";
+import pluralize from "pluralize";
+import type { KyselyPgConfig } from "../src/types/config.types.js";
+
+// ---------------------------------------------------------------------------
+// Config loading
+// ---------------------------------------------------------------------------
+
+async function loadConfig(configPath: string): Promise<KyselyPgConfig> {
+  const resolved = nodePath.resolve(process.cwd(), configPath);
+  try {
+    const mod = await import(resolved);
+    const config: KyselyPgConfig = mod.default ?? mod;
+    return config;
+  } catch (err) {
+    console.error(`Failed to load config from "${resolved}":`, err);
+    console.error(
+      "Make sure your config file exists and is a valid ESM module.",
+    );
+    process.exit(1);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Database introspection
+// ---------------------------------------------------------------------------
+
+interface ColumnMetadata {
+  name: string;
+  dataType: string;
+  isNullable: boolean;
+  hasDefaultValue: boolean;
+  isGenerated?: boolean;
+  overrideType?: string;
+}
+
+interface TableMetadata {
+  name: string;
+  columns: ColumnMetadata[];
+}
+
+interface EnumType {
+  name: string;
+  values: string[];
+}
+
+const TYPE_MAPPING: Record<string, string> = {
+  int2: "number",
+  int4: "number",
+  int8: "number",
+  integer: "number",
+  smallint: "number",
+  bigint: "number",
+  decimal: "number",
+  numeric: "number",
+  real: "number",
+  "double precision": "number",
+  float4: "number",
+  float8: "number",
+  money: "number",
+
+  varchar: "string",
+  char: "string",
+  text: "string",
+  citext: "string",
+  uuid: "string",
+
+  bool: "boolean",
+  boolean: "boolean",
+
+  json: "unknown",
+  jsonb: "unknown",
+
+  date: "Date",
+  timestamp: "Date",
+  timestamptz: "Date",
+  "timestamp with time zone": "Date",
+  "timestamp without time zone": "Date",
+  time: "string",
+  timetz: "string",
+  interval: "string",
+
+  bytea: "Buffer",
+
+  _int2: "number[]",
+  _int4: "number[]",
+  _int8: "number[]",
+  _text: "string[]",
+  _varchar: "string[]",
+  _uuid: "string[]",
+};
+
+function createDbConnection(): Kysely<any> {
+  const config = {
+    host: process.env.POSTGRES_HOST,
+    port: parseInt(process.env.POSTGRES_PORT ?? "5432", 10),
+    database: process.env.POSTGRES_DB,
+    user: process.env.POSTGRES_USER,
+    password: process.env.POSTGRES_PASSWORD,
+  };
+
+  if (!config.host || !config.database || !config.user || !config.password) {
+    console.error(
+      "Missing required env vars: POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD",
+    );
+    process.exit(1);
+  }
+
+  return new Kysely<any>({
+    dialect: new PostgresDialect({ pool: new Pool(config) }),
+  });
+}
+
+async function getGeneratedColumns(db: Kysely<any>): Promise<Map<string, boolean>> {
+  const rows = await db
+    .selectFrom("information_schema.columns as c")
+    .select([
+      "c.table_name as table_name",
+      "c.column_name as column_name",
+      "c.is_generated as is_generated",
+    ])
+    .where("c.table_schema", "=", "public")
+    .execute();
+
+  const map = new Map<string, boolean>();
+  for (const row of rows as any[]) {
+    map.set(
+      `${row.table_name}.${row.column_name}`,
+      row.is_generated === "ALWAYS",
+    );
+  }
+  return map;
+}
+
+async function getEnumTypes(db: Kysely<any>): Promise<EnumType[]> {
+  const result = await db
+    .selectFrom("pg_type as t")
+    .innerJoin("pg_enum as e", "e.enumtypid", "t.oid")
+    .innerJoin("pg_namespace as n", "n.oid", "t.typnamespace")
+    .select(["t.typname as name", "e.enumlabel as value"])
+    .where("n.nspname", "=", "public")
+    .orderBy("t.typname")
+    .orderBy("e.enumsortorder")
+    .execute();
+
+  const enumMap = new Map<string, string[]>();
+  for (const row of result as any[]) {
+    if (!enumMap.has(row.name)) enumMap.set(row.name, []);
+    enumMap.get(row.name)!.push(row.value);
+  }
+
+  return Array.from(enumMap.entries()).map(([name, values]) => ({ name, values }));
+}
+
+async function introspectDatabase(
+  db: Kysely<any>,
+  config: KyselyPgConfig,
+): Promise<{ tables: TableMetadata[]; enums: EnumType[] }> {
+  const tables = await db.introspection.getTables();
+  const enumTypes = await getEnumTypes(db);
+  const generatedMap = await getGeneratedColumns(db);
+
+  const tableMetadata: TableMetadata[] = tables.map((table) => ({
+    name: table.name,
+    columns: table.columns.map((col) => ({
+      name: col.name,
+      dataType: col.dataType,
+      isNullable: col.isNullable,
+      hasDefaultValue: col.hasDefaultValue,
+      isGenerated: generatedMap.get(`${table.name}.${col.name}`) ?? false,
+      overrideType: config.overrides?.columns?.[`${table.name}.${col.name}`],
+    })),
+  }));
+
+  return { tables: tableMetadata, enums: enumTypes };
+}
+
+// ---------------------------------------------------------------------------
+// Code generation
+// ---------------------------------------------------------------------------
+
+function toPascalCase(str: string): string {
+  return str
+    .split("_")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join("");
+}
+
+function toEnumKey(value: string): string {
+  return value
+    .split(/[-_]/)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join("");
+}
+
+function mapDataType(dataType: string, enumTypes: EnumType[]): string {
+  const enumType = enumTypes.find((e) => e.name === dataType);
+  if (enumType) return toPascalCase(enumType.name);
+
+  const mapped = TYPE_MAPPING[dataType.toLowerCase()];
+  if (mapped) return mapped;
+
+  console.warn(`Unknown data type "${dataType}" — defaulting to "unknown"`);
+  return "unknown";
+}
+
+function isTimestampColumn(col: ColumnMetadata): boolean {
+  return (
+    col.hasDefaultValue &&
+    (col.name === "created_at" || col.name === "updated_at" || col.name === "deleted_at")
+  );
+}
+
+function generateEnumFile(enums: EnumType[]): string {
+  let out = `// Auto-generated by kysely-pg-toolkit. Do not edit manually.\n`;
+  out += `// Generated at: ${new Date().toISOString()}\n\n`;
+
+  if (enums.length === 0) {
+    out += `// No enums found in database\n`;
+    return out;
+  }
+
+  for (const e of enums) {
+    const name = toPascalCase(e.name);
+    out += `export const ${name} = {\n`;
+    for (const v of e.values) out += `  ${toEnumKey(v)}: "${v}",\n`;
+    out += `} as const;\n\n`;
+    out += `export type ${name} = (typeof ${name})[keyof typeof ${name}];\n\n`;
+  }
+
+  return out;
+}
+
+function generateDatabaseFile(
+  tables: TableMetadata[],
+  enums: EnumType[],
+  config: KyselyPgConfig,
+): string {
+  const separateEnumsFile = !!config.output.enums;
+  const enumsImportPath = config.output.enumsImportPath;
+
+  let out = `// Auto-generated by kysely-pg-toolkit. Do not edit manually.\n`;
+  out += `// Generated at: ${new Date().toISOString()}\n\n`;
+
+  out += `import type { ColumnType, Generated, Insertable, Selectable, Updateable } from "kysely";\n`;
+
+  if (enums.length > 0) {
+    const names = enums.map((e) => toPascalCase(e.name)).sort();
+    if (separateEnumsFile) {
+      // Derive a relative import path if enumsImportPath is not set
+      const importFrom =
+        enumsImportPath ??
+        (() => {
+          const dbDir = nodePath.dirname(
+            nodePath.resolve(process.cwd(), config.output.database),
+          );
+          const enumsAbs = nodePath.resolve(process.cwd(), config.output.enums!);
+          let rel = nodePath.relative(dbDir, enumsAbs).replace(/\.ts$/, ".js");
+          if (!rel.startsWith(".")) rel = `./${rel}`;
+          return rel;
+        })();
+      out += `\nimport type { ${names.join(", ")} } from "${importFrom}";\n`;
+    } else {
+      // Inline enum types
+      out += `\n${generateEnumFile(enums)}`;
+    }
+  }
+
+  out += `\n// ====================================\n`;
+  out += `// Table Interfaces\n`;
+  out += `// ====================================\n\n`;
+
+  for (const table of tables) {
+    const tableName = toPascalCase(table.name);
+    const ifaceName = `${tableName}Table`;
+
+    out += `export interface ${ifaceName} {\n`;
+    for (const col of table.columns) {
+      const tsType = mapDataType(col.dataType, enums);
+      const selectType = col.overrideType ?? tsType;
+      const nullable = col.isNullable ? " | null" : "";
+      const isTs = isTimestampColumn(col);
+
+      if (isTs && col.name === "created_at") {
+        out += `  ${col.name}: ColumnType<Date${nullable}, string | Date | undefined, never>;`;
+      } else if (isTs) {
+        out += `  ${col.name}: ColumnType<Date${nullable}, string | Date | undefined, string | Date${nullable}>;`;
+      } else if (col.isGenerated) {
+        out += `  ${col.name}: ColumnType<${selectType}${nullable}, never, never>;`;
+      } else if (col.hasDefaultValue) {
+        out += `  ${col.name}: Generated<${selectType}${nullable}>;`;
+      } else {
+        out += `  ${col.name}: ${selectType}${nullable};`;
+      }
+
+      if (col.overrideType) {
+        out += ` // codegen override — original: '${tsType}'`;
+      }
+      out += "\n";
+    }
+    out += `}\n\n`;
+
+    const singular = pluralize.singular(tableName);
+    out += `export type ${singular} = Selectable<${ifaceName}>;\n`;
+    out += `export type New${singular} = Insertable<${ifaceName}>;\n`;
+    out += `export type ${singular}Update = Updateable<${ifaceName}>;\n\n`;
+  }
+
+  out += `// ====================================\n`;
+  out += `// Database Interface\n`;
+  out += `// ====================================\n\n`;
+  out += `export interface Database {\n`;
+  for (const table of tables) {
+    out += `  ${table.name}: ${toPascalCase(table.name)}Table;\n`;
+  }
+  out += `}\n`;
+
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Entry point
+// ---------------------------------------------------------------------------
+
+async function main(): Promise<void> {
+  // Parse --config flag
+  const args = process.argv.slice(2);
+  const configFlagIdx = args.indexOf("--config");
+  const configPath =
+    configFlagIdx !== -1 && args[configFlagIdx + 1]
+      ? args[configFlagIdx + 1]
+      : (process.env.KYSELY_PG_CONFIG ?? "kysely-pg.config.js");
+
+  const config = await loadConfig(configPath);
+  const db = createDbConnection();
+
+  try {
+    console.info("Introspecting database...");
+    const { tables, enums } = await introspectDatabase(db, config);
+    console.info(`Found ${tables.length} table(s) and ${enums.length} enum(s).`);
+
+    // Write enums file (if separate output configured)
+    if (config.output.enums) {
+      const enumsPath = nodePath.resolve(process.cwd(), config.output.enums);
+      writeFileSync(enumsPath, generateEnumFile(enums), "utf-8");
+      console.info(`Enums written to:    ${enumsPath}`);
+    }
+
+    // Write database types file
+    const dbPath = nodePath.resolve(process.cwd(), config.output.database);
+    writeFileSync(dbPath, generateDatabaseFile(tables, enums, config), "utf-8");
+    console.info(`Database types written to: ${dbPath}`);
+  } catch (error) {
+    console.error("Codegen failed:", error);
+    process.exit(1);
+  } finally {
+    await db.destroy();
+  }
+}
+
+export { main as runCodegen };
