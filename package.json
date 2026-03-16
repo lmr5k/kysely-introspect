@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Migration CLI, schema helpers, and codegen for Kysely + PostgreSQL projects.",
   "license": "MIT",
+  "repository": "gitlab:Mr5K/kysforge",
   "author": "",
   "type": "module",
   "main": "./dist/src/index.js",
@@ -30,12 +31,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.7",
-    "@types/node": "^22.0.0",
-    "@types/pg": "^8.16.0",
-    "@types/pluralize": "^0.0.33",
-    "kysely": "^0.28.10",
-    "pg": "^8.17.0",
-    "typescript": "^5.8.0"
+    "@types/node": "22.19.15",
+    "@types/pg": "8.16.0",
+    "@types/pluralize": "0.0.33",
+    "kysely": "0.28.10",
+    "pg": "8.17.0",
+    "typescript": "5.8.3"
   },
   "peerDependencies": {
     "kysely": ">=0.27.0",
