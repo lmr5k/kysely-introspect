@@ -22,8 +22,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc",
-    "publish": "npm run build && npm publish"
+    "build": "tsc"
   },
   "dependencies": {
     "dotenv": "16.6.1",
