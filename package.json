@@ -1,5 +1,5 @@
 {
-  "name": "kysely-pg-toolkit",
+  "name": "kysforge",
   "version": "0.1.0",
   "description": "Migration CLI, schema helpers, and codegen for Kysely + PostgreSQL projects.",
   "license": "MIT",
@@ -16,11 +16,13 @@
   "bin": {
     "kysely-pg": "./dist/cli/main.js"
   },
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc",
-    "build:watch": "tsc --watch",
-    "prepublishOnly": "npm run build"
+    "publish": "npm run build && npm publish"
   },
   "dependencies": {
     "dotenv": "^16.5.0",

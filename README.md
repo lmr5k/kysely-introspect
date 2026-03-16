@@ -1,4 +1,4 @@
-# kysely-pg-toolkit
+# kysforge
 
 Migration CLI, schema helpers, and codegen for **Kysely** + **PostgreSQL** projects.
 
@@ -16,7 +16,7 @@ Migration CLI, schema helpers, and codegen for **Kysely** + **PostgreSQL** proje
 ## Installation
 
 ```bash
-npm install kysely-pg-toolkit
+npm install kysforge
 # peer deps (skip if already installed)
 npm install kysely pg
 ```
@@ -73,6 +73,7 @@ npm run migrate to 20260316120000-add-users-table  # migrate to specific name
 > **TypeScript migrations:** The CLI runs compiled JavaScript. If your migration
 > files are `.ts` you need to compile them first (`tsc`) or run the CLI through
 > [tsx](https://github.com/privatenumber/tsx):
+>
 > ```bash
 > npx tsx node_modules/.bin/kysely-pg migrate up
 > ```
@@ -87,21 +88,21 @@ Introspect your live database and generate TypeScript types for Kysely.
 
 ```js
 // kysely-pg.config.js
-/** @type {import('kysely-pg-toolkit').KyselyPgConfig} */
+/** @type {import('kysforge').KyselyPgConfig} */
 export default {
   output: {
-    database: './src/database.generated.ts',
+    database: "./src/database.generated.ts",
     // Optional: write enums to a separate file
-    enums: './src/enums.generated.ts',
+    enums: "./src/enums.generated.ts",
     // Optional: module specifier used to import enums inside the database file
     // If omitted, a relative path is derived automatically.
-    enumsImportPath: '@my-app/shared',
+    enumsImportPath: "@my-app/shared",
   },
   overrides: {
     columns: {
       // Override inferred TypeScript type for specific columns
-      'books.type': '"book"',
-      'movies.type': '"movie"',
+      "books.type": '"book"',
+      "movies.type": '"movie"',
     },
   },
 };
@@ -121,7 +122,13 @@ KYSELY_PG_CONFIG=./config/kysely-pg.config.js kysely-pg codegen
 
 ```ts
 // database.generated.ts
-import type { ColumnType, Generated, Insertable, Selectable, Updateable } from 'kysely';
+import type {
+  ColumnType,
+  Generated,
+  Insertable,
+  Selectable,
+  Updateable,
+} from "kysely";
 
 export interface UsersTable {
   id: Generated<string>;
@@ -149,20 +156,17 @@ Import utilities directly for use inside migration files.
 import {
   createKyselyInstance,
   postgresConfigFromEnv,
-
   withUuidPrimaryKey,
   withTimestampColumns,
   withForeignKey,
   setupTimestampIndexesAndTrigger,
   createForeignKeyIndex,
-
   createSingleIndex,
   createMultiIndex,
   createTrigramIndex,
-
   setupUpdatedAtTrigger,
   createEnum,
-} from 'kysely-pg-toolkit';
+} from "kysforge";
 ```
 
 ### `createKyselyInstance<T>(config)`
@@ -171,8 +175,11 @@ Creates a typed Kysely instance backed by a `pg` connection pool.
 
 ```ts
 const db = createKyselyInstance<Database>({
-  host: 'localhost', port: 5432, database: 'my_db',
-  user: 'dev', password: 'password',
+  host: "localhost",
+  port: 5432,
+  database: "my_db",
+  user: "dev",
+  password: "password",
 });
 ```
 
@@ -195,9 +202,9 @@ init migration).
 
 ```ts
 await db.schema
-  .createTable('users')
-  .$call(withUuidPrimaryKey())        // default column name: 'id'
-  .$call(withUuidPrimaryKey('uid'))   // custom name
+  .createTable("users")
+  .$call(withUuidPrimaryKey()) // default column name: 'id'
+  .$call(withUuidPrimaryKey("uid")) // custom name
   .execute();
 ```
 
@@ -207,13 +214,13 @@ Adds `created_at` and `updated_at` (`timestamptz NOT NULL DEFAULT CURRENT_TIMEST
 
 ```ts
 await db.schema
-  .createTable('posts')
+  .createTable("posts")
   .$call(withUuidPrimaryKey())
   .$call(withTimestampColumns())
   .execute();
 
 // Wire up indexes + auto-update trigger (see prerequisites below)
-await setupTimestampIndexesAndTrigger(db, 'posts');
+await setupTimestampIndexesAndTrigger(db, "posts");
 ```
 
 **Prerequisite:** The `update_updated_at_column()` PL/pgSQL function must exist
@@ -246,12 +253,12 @@ Adds a UUID foreign-key column referencing another table.
 
 Options:
 
-| Option            | Default                              | Description                         |
-|-------------------|--------------------------------------|-------------------------------------|
-| `columnName`      | `<referenceTable singular>_id`       | Column name                         |
-| `referenceColumn` | `"id"`                               | Column in the referenced table      |
-| `onDelete`        | `"cascade"`                          | `cascade` / `restrict` / `set null` |
-| `optional`        | `false`                              | Allow `NULL`                        |
+| Option            | Default                        | Description                         |
+| ----------------- | ------------------------------ | ----------------------------------- |
+| `columnName`      | `<referenceTable singular>_id` | Column name                         |
+| `referenceColumn` | `"id"`                         | Column in the referenced table      |
+| `onDelete`        | `"cascade"`                    | `cascade` / `restrict` / `set null` |
+| `optional`        | `false`                        | Allow `NULL`                        |
 
 ---
 
@@ -260,15 +267,17 @@ Options:
 #### `createSingleIndex(db, table, column, options?)`
 
 ```ts
-await createSingleIndex(db, 'users', 'email', { unique: true });
-await createSingleIndex(db, 'posts', 'deleted_at', { notNull: true }); // partial index
+await createSingleIndex(db, "users", "email", { unique: true });
+await createSingleIndex(db, "posts", "deleted_at", { notNull: true }); // partial index
 ```
 
 #### `createMultiIndex(db, table, columns[], options?)`
 
 ```ts
-await createMultiIndex(db, 'orders', ['user_id', 'status']);
-await createMultiIndex(db, 'posts', ['author_id', 'published_at'], { unique: true });
+await createMultiIndex(db, "orders", ["user_id", "status"]);
+await createMultiIndex(db, "posts", ["author_id", "published_at"], {
+  unique: true,
+});
 ```
 
 #### `createTrigramIndex(db, table, column, options?)`
@@ -277,8 +286,8 @@ Creates a GIN trigram index for fast `ILIKE` / similarity queries.
 Installs `pg_trgm` automatically.
 
 ```ts
-await createTrigramIndex(db, 'products', 'name');
-await createTrigramIndex(db, 'articles', 'body', { notNull: true });
+await createTrigramIndex(db, "products", "name");
+await createTrigramIndex(db, "articles", "body", { notNull: true });
 ```
 
 #### `createForeignKeyIndex(db, table, referenceTable, columnName?)`
@@ -286,8 +295,8 @@ await createTrigramIndex(db, 'articles', 'body', { notNull: true });
 Convenience wrapper around `createSingleIndex` for FK columns.
 
 ```ts
-await createForeignKeyIndex(db, 'posts', 'users');        // → idx_posts_user_id
-await createForeignKeyIndex(db, 'posts', 'users', 'author_id'); // explicit name
+await createForeignKeyIndex(db, "posts", "users"); // → idx_posts_user_id
+await createForeignKeyIndex(db, "posts", "users", "author_id"); // explicit name
 ```
 
 ---
@@ -309,8 +318,8 @@ await db.schema.dropType('status_type').execute();
 ## Complete migration example
 
 ```ts
-import type { Kysely } from 'kysely';
-import { sql } from 'kysely';
+import type { Kysely } from "kysely";
+import { sql } from "kysely";
 import {
   withUuidPrimaryKey,
   withTimestampColumns,
@@ -320,31 +329,31 @@ import {
   createSingleIndex,
   createMultiIndex,
   createEnum,
-} from 'kysely-pg-toolkit';
+} from "kysforge";
 
 export async function up(db: Kysely<any>): Promise<void> {
-  await createEnum(db, 'post_status', ['draft', 'published', 'archived']);
+  await createEnum(db, "post_status", ["draft", "published", "archived"]);
 
   await db.schema
-    .createTable('posts')
+    .createTable("posts")
     .$call(withUuidPrimaryKey())
     .$call(withTimestampColumns())
-    .$call(withForeignKey('users'))
-    .addColumn('title', 'varchar(255)', (col) => col.notNull())
-    .addColumn('body', 'text')
-    .addColumn('status', sql`post_status`, (col) => col.notNull())
-    .addColumn('published_at', 'timestamptz')
+    .$call(withForeignKey("users"))
+    .addColumn("title", "varchar(255)", (col) => col.notNull())
+    .addColumn("body", "text")
+    .addColumn("status", sql`post_status`, (col) => col.notNull())
+    .addColumn("published_at", "timestamptz")
     .execute();
 
-  await setupTimestampIndexesAndTrigger(db, 'posts');
-  await createForeignKeyIndex(db, 'posts', 'users');
-  await createSingleIndex(db, 'posts', 'status');
-  await createMultiIndex(db, 'posts', ['user_id', 'status']);
+  await setupTimestampIndexesAndTrigger(db, "posts");
+  await createForeignKeyIndex(db, "posts", "users");
+  await createSingleIndex(db, "posts", "status");
+  await createMultiIndex(db, "posts", ["user_id", "status"]);
 }
 
 export async function down(db: Kysely<any>): Promise<void> {
-  await db.schema.dropTable('posts').execute();
-  await db.schema.dropType('post_status').execute();
+  await db.schema.dropTable("posts").execute();
+  await db.schema.dropType("post_status").execute();
 }
 ```
 

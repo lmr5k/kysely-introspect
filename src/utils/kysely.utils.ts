@@ -14,7 +14,7 @@ export interface PostgresConfig {
  *
  * @example
  * ```ts
- * import { createKyselyInstance } from 'kysely-pg-toolkit';
+ * import { createKyselyInstance } from 'kysforge';
  *
  * const db = createKyselyInstance<Database>({
  *   host: 'localhost',
