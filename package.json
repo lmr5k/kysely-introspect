@@ -26,8 +26,8 @@
     "publish": "npm run build && npm publish"
   },
   "dependencies": {
-    "dotenv": "^16.5.0",
-    "pluralize": "^8.0.0"
+    "dotenv": "16.6.1",
+    "pluralize": "8.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.7",
