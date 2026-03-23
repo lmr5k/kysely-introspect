@@ -17,8 +17,8 @@ export {
 } from "./utils/index.utils.js";
 export {
   createKyselyInstance,
-  postgresConfigFromEnv,
   type PostgresConfig,
+  postgresConfigFromEnv,
 } from "./utils/kysely.utils.js";
 
 export { setupUpdatedAtTrigger } from "./utils/trigger.utils.js";

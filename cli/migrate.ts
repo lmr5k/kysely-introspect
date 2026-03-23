@@ -2,14 +2,14 @@
 
 import "dotenv/config";
 
+import { promises as fs } from "node:fs";
+import * as path from "node:path";
 import {
   FileMigrationProvider,
   type Kysely,
   Migrator,
   NO_MIGRATIONS,
 } from "kysely";
-import { promises as fs } from "node:fs";
-import * as path from "node:path";
 import {
   createKyselyInstance,
   postgresConfigFromEnv,

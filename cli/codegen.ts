@@ -4,9 +4,9 @@
 
 import "dotenv/config";
 
-import { Kysely, PostgresDialect } from "kysely";
 import { writeFileSync } from "node:fs";
 import * as nodePath from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
 import { Pool } from "pg";
 import pluralize from "pluralize";
 import type { KyselyPgConfig } from "../src/types/config.types.js";
