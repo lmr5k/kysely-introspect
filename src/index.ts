@@ -15,6 +15,7 @@ export {
   createTrigramIndex,
   getIndexName,
 } from "./utils/index.utils.js";
+
 export {
   createKyselyInstance,
   type PostgresConfig,
