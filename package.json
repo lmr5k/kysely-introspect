@@ -1,6 +1,6 @@
 {
   "name": "kysforge",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Migration CLI, schema helpers, and codegen for Kysely + PostgreSQL projects.",
   "license": "MIT",
   "repository": "gitlab:Mr5K/kysforge",
