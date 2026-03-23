@@ -1,7 +1,7 @@
 /* biome-ignore-all lint/suspicious/noExplicitAny: Kysely needs any for migrations */
 
 import {
-  ColumnDataType,
+  type ColumnDataType,
   type CreateTableBuilder,
   type Kysely,
   sql,
@@ -85,51 +85,6 @@ export function withUpdatedAtColumn(columnName = "updated_at") {
 export function withTimestampColumns() {
   return (ctb: CreateTableBuilder<any, any>) =>
     ctb.$call(withCreatedAtColumn()).$call(withUpdatedAtColumn());
-}
-
-/**
- * Adds a generic foreign-key UUID column that references another table.
- *
- * @param referenceTable - The table being referenced (e.g. `"users"`).
- * @param options.columnName  - Column name. Defaults to `"<referenceTable singular>_id"`.
- *   Pass an explicit name if the default is not what you want.
- * @param options.referenceColumn - Column in the referenced table. Defaults to `"id"`.
- * @param options.onDelete - `"cascade"` | `"restrict"` | `"set null"`. Defaults to `"cascade"`.
- * @param options.optional - When `true`, the column is nullable (no `NOT NULL`).
- * @param options.datatype - The datatype of the refernenced column. Defaults to `uuid`,
- *   needs enabling of `uid-ossp` extension
- *
- * @example
- * ```ts
- * // FK to users.id -> adds `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`
- * .$call(withForeignKey('users'))
- *
- * // Custom column name + restrict
- * .$call(withForeignKey('organizations', { columnName: 'org_id', onDelete: 'restrict' }))
- * ```
- */
-export function withForeignKey(
-  referenceTable: string,
-  options?: {
-    columnName?: string;
-    referenceColumn?: string;
-    onDelete?: "cascade" | "restrict" | "set null";
-    datatype?: ColumnDataType;
-    optional?: boolean;
-  },
-) {
-  return (ctb: CreateTableBuilder<any, any>) => {
-    const refColumn = options?.referenceColumn ?? "id";
-    const colName =
-      options?.columnName ?? `${pluralize.singular(referenceTable)}_id`;
-
-    return ctb.addColumn(colName, options?.datatype ?? "uuid", (col: any) => {
-      let c = col.references(`${referenceTable}.${refColumn}`);
-      if (!options?.optional) c = c.notNull();
-      const onDelete = options?.onDelete ?? "cascade";
-      return c.onDelete(onDelete);
-    });
-  };
 }
 
 // ---------------------------------------------------------------------------

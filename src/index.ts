@@ -3,7 +3,6 @@ export type { KyselyPgConfig } from "./types/config.types.js";
 export {
   setupTimestampIndexesAndTrigger,
   withCreatedAtColumn,
-  withForeignKey,
   withTimestampColumns,
   withUpdatedAtColumn,
   withUuidPrimaryKey,

@@ -153,7 +153,6 @@ import {
   postgresConfigFromEnv,
   withUuidPrimaryKey,
   withTimestampColumns,
-  withForeignKey,
   setupTimestampIndexesAndTrigger,
   createSingleIndex,
   createMultiIndex,
@@ -230,30 +229,6 @@ END;
 $$ language 'plpgsql';
 ```
 
-#### `withForeignKey(referenceTable, options?)`
-
-Adds a UUID foreign-key column referencing another table.
-
-```ts
-// -> user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE
-.$call(withForeignKey('users'))
-
-// Custom column name + restrict
-.$call(withForeignKey('organizations', { columnName: 'org_id', onDelete: 'restrict' }))
-
-// Nullable FK
-.$call(withForeignKey('categories', { optional: true, onDelete: 'set null' }))
-```
-
-Options:
-
-| Option            | Default                        | Description                         |
-| ----------------- | ------------------------------ | ----------------------------------- |
-| `columnName`      | `<referenceTable singular>_id` | Column name                         |
-| `referenceColumn` | `"id"`                         | Column in the referenced table      |
-| `onDelete`        | `"cascade"`                    | `cascade` / `restrict` / `set null` |
-| `optional`        | `false`                        | Allow `NULL`                        |
-
 ---
 
 ### Index helpers
@@ -308,7 +283,6 @@ import { sql } from "kysely";
 import {
   withUuidPrimaryKey,
   withTimestampColumns,
-  withForeignKey,
   setupTimestampIndexesAndTrigger,
   createSingleIndex,
   createMultiIndex,
@@ -322,7 +296,7 @@ export async function up(db: Kysely<any>): Promise<void> {
     .createTable("posts")
     .$call(withUuidPrimaryKey())
     .$call(withTimestampColumns())
-    .$call(withForeignKey("users"))
+    .addColumn("user_id", "uuid", (col) => col.notNull().references("users").onDelete("cascade"))
     .addColumn("title", "varchar(255)", (col) => col.notNull())
     .addColumn("body", "text")
     .addColumn("status", sql`post_status`, (col) => col.notNull())
