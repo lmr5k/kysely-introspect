@@ -4,12 +4,12 @@ Migration CLI, schema helpers, and codegen for **Kysely** + **PostgreSQL** proje
 
 ## Features
 
-- **Migration CLI** — `up`, `down`, `status`, `to <target>`, `create-migration`
-- **Column helpers** — UUID PKs, timestamps, foreign keys via `.$call()` chaining
-- **Index helpers** — single, composite, trigram (GIN) indexes
-- **Trigger helpers** — `updated_at` auto-update trigger
-- **Enum helpers** — create PostgreSQL enum types
-- **Codegen** — introspect your database and generate fully-typed Kysely interfaces
+- **Migration CLI** - `up`, `down`, `status`, `to <target>`, `create-migration`
+- **Column helpers** - UUID PKs, timestamps, foreign keys via `.$call()` chaining
+- **Index helpers** - single, composite, trigram (GIN) indexes
+- **Trigger helpers** - `updated_at` auto-update trigger
+- **Enum helpers** - create PostgreSQL enum types
+- **Codegen** - introspect your database and generate fully-typed Kysely interfaces
 
 ---
 
@@ -35,7 +35,7 @@ POSTGRES_USER=dev
 POSTGRES_PASSWORD=password
 ```
 
-Use a `.env` file — the CLI loads it automatically via `dotenv`.
+Use a `.env` file - the CLI loads it automatically via `dotenv`.
 
 ### 2. Add scripts to `package.json`
 
@@ -53,7 +53,7 @@ Use a `.env` file — the CLI loads it automatically via `dotenv`.
 
 ```bash
 npm run migration:create add-users-table
-# → migrations/20260316120000-add-users-table.ts
+# -> migrations/20260316120000-add-users-table.ts
 ```
 
 Migration files are written to `./migrations/` by default.
@@ -71,12 +71,7 @@ npm run migrate to 20260316120000-add-users-table  # migrate to specific name
 ```
 
 > **TypeScript migrations:** The CLI runs compiled JavaScript. If your migration
-> files are `.ts` you need to compile them first (`tsc`) or run the CLI through
-> [tsx](https://github.com/privatenumber/tsx):
->
-> ```bash
-> npx tsx node_modules/.bin/kysforge migrate up
-> ```
+> files are `.ts` you need to compile them first.
 
 ---
 
@@ -240,7 +235,7 @@ $$ language 'plpgsql';
 Adds a UUID foreign-key column referencing another table.
 
 ```ts
-// → user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE
+// -> user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE
 .$call(withForeignKey('users'))
 
 // Custom column name + restrict
@@ -345,17 +340,6 @@ export async function down(db: Kysely<any>): Promise<void> {
   await db.schema.dropType("post_status").execute();
 }
 ```
-
----
-
-## Best practices
-
-- **Table name constants** — export table name strings as constants in your own
-  `table.constants.ts` to avoid typos across migration files and repositories.
-- **Migration order** — create parent tables (no FK deps) before child tables.
-- **Down migrations** — drop child tables before parent tables; drop enum types
-  after dropping the tables that use them.
-- **Large migrations** — split into named helper functions for readability.
 
 ---
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * kysforge — CLI entry point
+ * kysforge - CLI entry point
  *
  * Usage:
  *   kysforge migrate up
@@ -38,7 +38,7 @@ switch (command) {
   }
 
   default:
-    console.info("kysforge — Kysely + PostgreSQL toolkit");
+    console.info("kysforge - Kysely + PostgreSQL toolkit");
     console.info("=".repeat(60));
     console.info("\nCommands:");
     console.info("  migrate up                   Run all pending migrations");

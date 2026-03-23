@@ -15,7 +15,7 @@ import {
   postgresConfigFromEnv,
 } from "../src/utils/kysely.utils.js";
 
-// Resolve migrations directory: CLI arg → env var → default ./migrations
+// Resolve migrations directory: CLI arg -> env var -> default ./migrations
 function resolveMigrationsDir(cliArg?: string): string {
   const raw = cliArg ?? process.env.MIGRATIONS_DIR ?? "migrations";
   return path.resolve(process.cwd(), raw);
@@ -65,7 +65,7 @@ async function migrateUp(migrationsDir: string): Promise<void> {
   if (!results || results.length === 0) {
     console.info("No pending migrations.");
   } else {
-    console.info(`Done — ${results.length} migration(s) applied.`);
+    console.info(`Done - ${results.length} migration(s) applied.`);
   }
 
   await db.destroy();
@@ -101,7 +101,7 @@ async function migrateDown(migrationsDir: string, steps = 1): Promise<void> {
   if (results.length === 0) {
     console.info("No migrations to roll back.");
   } else {
-    console.info(`Done — ${results.length} migration(s) rolled back.`);
+    console.info(`Done - ${results.length} migration(s) rolled back.`);
   }
 
   await db.destroy();
@@ -164,7 +164,7 @@ async function migrateTo(migrationsDir: string, target: string): Promise<void> {
     process.exit(1);
   }
 
-  console.info(`Done — migrated to "${target}".`);
+  console.info(`Done - migrated to "${target}".`);
   await db.destroy();
 }
 
@@ -226,7 +226,7 @@ async function main(): Promise<void> {
       const steps = arg ? parseInt(arg, 10) : 1;
       if (Number.isNaN(steps) || steps < 1) {
         console.error(
-          "Invalid step count for 'down' — must be a positive integer.",
+          "Invalid step count for 'down' - must be a positive integer.",
         );
         process.exit(1);
       }

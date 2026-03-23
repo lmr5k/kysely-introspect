@@ -5,7 +5,7 @@ import { type IndexType, type Kysely, sql } from "kysely";
 /**
  * Returns the conventional index name: `idx_<table>_<columns joined by _>`.
  *
- * @example getIndexName('users', ['email']) → 'idx_users_email'
+ * @example getIndexName('users', ['email']) -> 'idx_users_email'
  */
 export function getIndexName(table: string, columns: string[]): string {
   return `idx_${table}_${columns.join("_")}`;

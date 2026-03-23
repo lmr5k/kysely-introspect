@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-/** biome-ignore-all lint/suspicious/noExplicitAny: Kysely needs any — schema is unknown at codegen time */
+/** biome-ignore-all lint/suspicious/noExplicitAny: Kysely needs any - schema is unknown at codegen time */
 
 import "dotenv/config";
 
@@ -214,7 +214,7 @@ function mapDataType(dataType: string, enumTypes: EnumType[]): string {
   const mapped = TYPE_MAPPING[dataType.toLowerCase()];
   if (mapped) return mapped;
 
-  console.warn(`Unknown data type "${dataType}" — defaulting to "unknown"`);
+  console.warn(`Unknown data type "${dataType}" - defaulting to "unknown"`);
   return "unknown";
 }
 
@@ -313,7 +313,7 @@ function generateDatabaseFile(
       }
 
       if (col.overrideType) {
-        out += ` // codegen override — original: '${tsType}'`;
+        out += ` // codegen override - original: '${tsType}'`;
       }
       out += "\n";
     }

@@ -101,7 +101,7 @@ export function withTimestampColumns() {
  *
  * @example
  * ```ts
- * // FK to users.id → adds `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`
+ * // FK to users.id -> adds `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE`
  * .$call(withForeignKey('users'))
  *
  * // Custom column name + restrict
