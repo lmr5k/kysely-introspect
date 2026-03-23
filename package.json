@@ -15,7 +15,7 @@
     }
   },
   "bin": {
-    "kysely-pg": "./dist/cli/main.js"
+    "kysforge": "./dist/cli/main.js"
   },
   "files": [
     "dist",

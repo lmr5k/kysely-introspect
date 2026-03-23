@@ -1,6 +1,12 @@
 /* biome-ignore-all lint/suspicious/noExplicitAny: Kysely needs any for migrations */
 
-import { type CreateTableBuilder, type Kysely, sql } from "kysely";
+import {
+  ColumnDataType,
+  type CreateTableBuilder,
+  type Kysely,
+  sql,
+} from "kysely";
+import pluralize from "pluralize";
 import { createSingleIndex } from "./index.utils.js";
 import { setupUpdatedAtTrigger } from "./trigger.utils.js";
 
@@ -90,6 +96,8 @@ export function withTimestampColumns() {
  * @param options.referenceColumn - Column in the referenced table. Defaults to `"id"`.
  * @param options.onDelete - `"cascade"` | `"restrict"` | `"set null"`. Defaults to `"cascade"`.
  * @param options.optional - When `true`, the column is nullable (no `NOT NULL`).
+ * @param options.datatype - The datatype of the refernenced column. Defaults to `uuid`,
+ *   needs enabling of `uid-ossp` extension
  *
  * @example
  * ```ts
@@ -106,15 +114,16 @@ export function withForeignKey(
     columnName?: string;
     referenceColumn?: string;
     onDelete?: "cascade" | "restrict" | "set null";
+    datatype?: ColumnDataType;
     optional?: boolean;
   },
 ) {
   return (ctb: CreateTableBuilder<any, any>) => {
     const refColumn = options?.referenceColumn ?? "id";
     const colName =
-      options?.columnName ?? `${referenceTable.replace(/s$/, "")}_id`;
+      options?.columnName ?? `${pluralize.singular(referenceTable)}_id`;
 
-    return ctb.addColumn(colName, "uuid", (col: any) => {
+    return ctb.addColumn(colName, options?.datatype ?? "uuid", (col: any) => {
       let c = col.references(`${referenceTable}.${refColumn}`);
       if (!options?.optional) c = c.notNull();
       const onDelete = options?.onDelete ?? "cascade";
@@ -144,25 +153,4 @@ export async function setupTimestampIndexesAndTrigger(
   await createSingleIndex(db, tableName, "updated_at");
   await createSingleIndex(db, tableName, "created_at");
   await setupUpdatedAtTrigger(db, tableName);
-}
-
-/**
- * Creates a btree index on a foreign-key column.
- *
- * @param columnName - Defaults to `"<referenceTable singular>_id"`.
- *
- * @example
- * ```ts
- * await createForeignKeyIndex(db, 'posts', 'users');            // → idx_posts_user_id
- * await createForeignKeyIndex(db, 'posts', 'users', 'author_id'); // → idx_posts_author_id
- * ```
- */
-export async function createForeignKeyIndex(
-  db: Kysely<any>,
-  tableName: string,
-  referenceTable: string,
-  columnName?: string,
-): Promise<void> {
-  const col = columnName ?? `${referenceTable.replace(/s$/, "")}_id`;
-  await createSingleIndex(db, tableName, col);
 }

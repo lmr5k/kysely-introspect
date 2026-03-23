@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 
 /**
- * kysely-pg — CLI entry point
+ * kysforge — CLI entry point
  *
  * Usage:
- *   kysely-pg migrate up
- *   kysely-pg migrate down [N]
- *   kysely-pg migrate status
- *   kysely-pg migrate to <name>
- *   kysely-pg create-migration <name>
- *   kysely-pg codegen [--config <path>]
+ *   kysforge migrate up
+ *   kysforge migrate down [N]
+ *   kysforge migrate status
+ *   kysforge migrate to <name>
+ *   kysforge create-migration <name>
+ *   kysforge codegen [--config <path>]
  */
 
 const command = process.argv[2];
@@ -38,7 +38,7 @@ switch (command) {
   }
 
   default:
-    console.info("kysely-pg — Kysely + PostgreSQL toolkit");
+    console.info("kysforge — Kysely + PostgreSQL toolkit");
     console.info("=".repeat(60));
     console.info("\nCommands:");
     console.info("  migrate up                   Run all pending migrations");
@@ -65,7 +65,7 @@ switch (command) {
       "  MIGRATIONS_DIR               Path to migration files (default: ./migrations)",
     );
     console.info(
-      "  KYSELY_PG_CONFIG             Path to codegen config (default: ./kysely-pg.config.js)",
+      "  KYSELY_PG_CONFIG             Path to codegen config (default: ./kysforge.config.js)",
     );
     console.info("=".repeat(60));
     process.exit(command ? 1 : 0);

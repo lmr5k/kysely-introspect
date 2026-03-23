@@ -348,7 +348,7 @@ async function main(): Promise<void> {
   const configPath =
     configFlagIdx !== -1 && args[configFlagIdx + 1]
       ? args[configFlagIdx + 1]
-      : (process.env.KYSELY_PG_CONFIG ?? "kysely-pg.config.js");
+      : (process.env.KYSELY_PG_CONFIG ?? "kysforge.config.js");
 
   const config = await loadConfig(configPath);
   const db = createDbConnection();

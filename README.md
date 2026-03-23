@@ -42,9 +42,9 @@ Use a `.env` file — the CLI loads it automatically via `dotenv`.
 ```json
 {
   "scripts": {
-    "migrate": "kysely-pg migrate",
-    "migration:create": "kysely-pg create-migration",
-    "codegen": "kysely-pg codegen"
+    "migrate": "kysforge migrate",
+    "migration:create": "kysforge create-migration",
+    "codegen": "kysforge codegen"
   }
 }
 ```
@@ -75,7 +75,7 @@ npm run migrate to 20260316120000-add-users-table  # migrate to specific name
 > [tsx](https://github.com/privatenumber/tsx):
 >
 > ```bash
-> npx tsx node_modules/.bin/kysely-pg migrate up
+> npx tsx node_modules/.bin/kysforge migrate up
 > ```
 
 ---
@@ -84,10 +84,10 @@ npm run migrate to 20260316120000-add-users-table  # migrate to specific name
 
 Introspect your live database and generate TypeScript types for Kysely.
 
-### 1. Create `kysely-pg.config.js` in your project root
+### 1. Create `kysforge.config.js` in your project root
 
 ```js
-// kysely-pg.config.js
+// kysforge.config.js
 /** @type {import('kysforge').KyselyPgConfig} */
 export default {
   output: {
@@ -113,9 +113,9 @@ export default {
 ```bash
 npm run codegen
 # or with a custom config path:
-kysely-pg codegen --config ./config/kysely-pg.config.js
+kysforge codegen --config ./config/kysforge.config.js
 # or via env var:
-KYSELY_PG_CONFIG=./config/kysely-pg.config.js kysely-pg codegen
+KYSELY_PG_CONFIG=./config/kysforge.config.js kysforge codegen
 ```
 
 ### Generated output (example)
@@ -160,7 +160,6 @@ import {
   withTimestampColumns,
   withForeignKey,
   setupTimestampIndexesAndTrigger,
-  createForeignKeyIndex,
   createSingleIndex,
   createMultiIndex,
   createTrigramIndex,
@@ -290,15 +289,6 @@ await createTrigramIndex(db, "products", "name");
 await createTrigramIndex(db, "articles", "body", { notNull: true });
 ```
 
-#### `createForeignKeyIndex(db, table, referenceTable, columnName?)`
-
-Convenience wrapper around `createSingleIndex` for FK columns.
-
-```ts
-await createForeignKeyIndex(db, "posts", "users"); // → idx_posts_user_id
-await createForeignKeyIndex(db, "posts", "users", "author_id"); // explicit name
-```
-
 ---
 
 ### Enum helpers
@@ -325,7 +315,6 @@ import {
   withTimestampColumns,
   withForeignKey,
   setupTimestampIndexesAndTrigger,
-  createForeignKeyIndex,
   createSingleIndex,
   createMultiIndex,
   createEnum,
@@ -346,7 +335,7 @@ export async function up(db: Kysely<any>): Promise<void> {
     .execute();
 
   await setupTimestampIndexesAndTrigger(db, "posts");
-  await createForeignKeyIndex(db, "posts", "users");
+  await createSingleIndex(db, "posts", "user_id");
   await createSingleIndex(db, "posts", "status");
   await createMultiIndex(db, "posts", ["user_id", "status"]);
 }
@@ -366,7 +355,6 @@ export async function down(db: Kysely<any>): Promise<void> {
 - **Migration order** — create parent tables (no FK deps) before child tables.
 - **Down migrations** — drop child tables before parent tables; drop enum types
   after dropping the tables that use them.
-- **Foreign key indexes** — always index FK columns with `createForeignKeyIndex`.
 - **Large migrations** — split into named helper functions for readability.
 
 ---

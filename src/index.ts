@@ -1,11 +1,6 @@
-// Kysely instance factory + connection config
-
-// Config type (for user's kysely-pg.config.ts)
 export type { KyselyPgConfig } from "./types/config.types.js";
 
-// Column helpers
 export {
-  createForeignKeyIndex,
   setupTimestampIndexesAndTrigger,
   withCreatedAtColumn,
   withForeignKey,
@@ -14,7 +9,6 @@ export {
   withUuidPrimaryKey,
 } from "./utils/column.utils.js";
 
-// Index helpers
 export {
   createMultiIndex,
   createSingleIndex,
@@ -23,10 +17,10 @@ export {
 } from "./utils/index.utils.js";
 export {
   createKyselyInstance,
-  type PostgresConfig,
   postgresConfigFromEnv,
+  type PostgresConfig,
 } from "./utils/kysely.utils.js";
-// Trigger helpers
+
 export { setupUpdatedAtTrigger } from "./utils/trigger.utils.js";
-// Type / enum helpers
+
 export { createEnum } from "./utils/type.utils.js";

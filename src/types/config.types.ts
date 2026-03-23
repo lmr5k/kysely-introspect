@@ -1,12 +1,12 @@
 /**
- * Configuration for the kysely-pg codegen command.
+ * Configuration for the kysforge codegen command.
  *
- * Create a `kysely-pg.config.js` (ESM) file in your project root that exports
+ * Create a `kysforge.config.js` (ESM) file in your project root that exports
  * a default object satisfying this interface.
  *
  * @example
  * ```js
- * // kysely-pg.config.js
+ * // kysforge.config.js
  * export default {
  *   output: {
  *     database: './src/database.generated.ts',

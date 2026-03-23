@@ -2,14 +2,14 @@
 
 import "dotenv/config";
 
-import { promises as fs } from "node:fs";
-import * as path from "node:path";
 import {
   FileMigrationProvider,
   type Kysely,
   Migrator,
   NO_MIGRATIONS,
 } from "kysely";
+import { promises as fs } from "node:fs";
+import * as path from "node:path";
 import {
   createKyselyInstance,
   postgresConfigFromEnv,
@@ -192,9 +192,7 @@ function printHelp(): void {
   console.info("Kysely migration CLI");
   console.info("=".repeat(72));
   console.info("\nUsage:");
-  console.info(
-    "  kysely-pg migrate [--migrations-dir <path>] <command> [args]",
-  );
+  console.info("  kysforge migrate [--migrations-dir <path>] <command> [args]");
   console.info("\nCommands:");
   console.info("  up               Run all pending migrations");
   console.info("  down [N]         Roll back N migrations (default: 1)");

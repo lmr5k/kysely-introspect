@@ -7,7 +7,7 @@ const migrationName = process.argv[2];
 
 if (!migrationName) {
   console.error("Error: migration name is required");
-  console.error("Usage: kysely-pg create-migration <migration-name>");
+  console.error("Usage: kysforge create-migration <migration-name>");
   process.exit(1);
 }
 
