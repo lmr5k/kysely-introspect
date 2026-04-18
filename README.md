@@ -85,6 +85,8 @@ Introspect your live database and generate TypeScript types for Kysely.
 // kysforge.config.js
 /** @type {import('kysforge').KyselyPgConfig} */
 export default {
+  // Optional: schemas to introspect. Defaults to ["public"].
+  schemas: ["public", "auth"],
   output: {
     database: "./src/database.generated.ts",
     // Optional: write enums to a separate file

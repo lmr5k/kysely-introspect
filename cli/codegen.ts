@@ -122,34 +122,39 @@ function createDbConnection(): Kysely<any> {
 
 async function getGeneratedColumns(
   db: Kysely<any>,
+  schemas: string[],
 ): Promise<Map<string, boolean>> {
   const rows = await db
     .selectFrom("information_schema.columns as c")
     .select([
+      "c.table_schema as table_schema",
       "c.table_name as table_name",
       "c.column_name as column_name",
       "c.is_generated as is_generated",
     ])
-    .where("c.table_schema", "=", "public")
+    .where("c.table_schema", "in", schemas)
     .execute();
 
   const map = new Map<string, boolean>();
   for (const row of rows as any[]) {
     map.set(
-      `${row.table_name}.${row.column_name}`,
+      `${row.table_schema}.${row.table_name}.${row.column_name}`,
       row.is_generated === "ALWAYS",
     );
   }
   return map;
 }
 
-async function getEnumTypes(db: Kysely<any>): Promise<EnumType[]> {
+async function getEnumTypes(
+  db: Kysely<any>,
+  schemas: string[],
+): Promise<EnumType[]> {
   const result = await db
     .selectFrom("pg_type as t")
     .innerJoin("pg_enum as e", "e.enumtypid", "t.oid")
     .innerJoin("pg_namespace as n", "n.oid", "t.typnamespace")
     .select(["t.typname as name", "e.enumlabel as value"])
-    .where("n.nspname", "=", "public")
+    .where("n.nspname", "in", schemas)
     .orderBy("t.typname")
     .orderBy("e.enumsortorder")
     .execute();
@@ -170,9 +175,13 @@ async function introspectDatabase(
   db: Kysely<any>,
   config: KyselyPgConfig,
 ): Promise<{ tables: TableMetadata[]; enums: EnumType[] }> {
-  const tables = await db.introspection.getTables();
-  const enumTypes = await getEnumTypes(db);
-  const generatedMap = await getGeneratedColumns(db);
+  const schemas = config.schemas ?? ["public"];
+
+  const allTables = await db.introspection.getTables();
+  const enumTypes = await getEnumTypes(db, schemas);
+  const generatedMap = await getGeneratedColumns(db, schemas);
+
+  const tables = allTables.filter((t) => schemas.includes(t.schema ?? "public"));
 
   const tableMetadata: TableMetadata[] = tables.map((table) => ({
     name: table.name,
@@ -181,7 +190,8 @@ async function introspectDatabase(
       dataType: col.dataType,
       isNullable: col.isNullable,
       hasDefaultValue: col.hasDefaultValue,
-      isGenerated: generatedMap.get(`${table.name}.${col.name}`) ?? false,
+      isGenerated:
+        generatedMap.get(`${table.schema ?? "public"}.${table.name}.${col.name}`) ?? false,
       overrideType: config.overrides?.columns?.[`${table.name}.${col.name}`],
     })),
   }));
@@ -354,7 +364,8 @@ async function main(): Promise<void> {
   const db = createDbConnection();
 
   try {
-    console.info("Introspecting database...");
+    const schemas = config.schemas ?? ["public"];
+    console.info(`Introspecting database (schemas: ${schemas.join(", ")})...`);
     const { tables, enums } = await introspectDatabase(db, config);
     console.info(
       `Found ${tables.length} table(s) and ${enums.length} enum(s).`,

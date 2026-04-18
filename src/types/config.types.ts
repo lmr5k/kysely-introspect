@@ -8,6 +8,7 @@
  * ```js
  * // kysforge.config.js
  * export default {
+ *   schemas: ["public", "auth"],
  *   output: {
  *     database: './src/database.generated.ts',
  *     enums: './src/enums.generated.ts',
@@ -22,6 +23,13 @@
  * ```
  */
 export interface KyselyPgConfig {
+  /**
+   * PostgreSQL schemas to introspect. Defaults to `["public"]`.
+   *
+   * @example ["public", "auth"]
+   */
+  schemas?: string[];
+
   output: {
     /** Absolute or cwd-relative path for the generated database types file. */
     database: string;

@@ -1,12 +1,6 @@
 /* biome-ignore-all lint/suspicious/noExplicitAny: Kysely needs any for migrations */
 
-import {
-  type ColumnDataType,
-  type CreateTableBuilder,
-  type Kysely,
-  sql,
-} from "kysely";
-import pluralize from "pluralize";
+import { type CreateTableBuilder, type Kysely, sql } from "kysely";
 import { createSingleIndex } from "./index.utils.js";
 import { setupUpdatedAtTrigger } from "./trigger.utils.js";
 
