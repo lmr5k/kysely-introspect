@@ -9,27 +9,29 @@ import { setupUpdatedAtTrigger } from "./trigger.utils.js";
 // ---------------------------------------------------------------------------
 
 /**
- * Adds a UUID primary key column with `uuid_generate_v4()` as its default.
- *
- * Requires the `uuid-ossp` PostgreSQL extension:
- * ```sql
- * CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
- * ```
+ * Adds a UUID primary key column.
  *
  * @param columnName - Defaults to `"id"`.
+ * @param version - `"v4"` uses `uuid_generate_v4()` and requires the
+ *   `uuid-ossp` extension. `"v7"` uses the built-in `uuidv7()` (PostgreSQL 17+,
+ *   no extension needed) and produces time-ordered values that are friendlier
+ *   to btree indexes.
  *
  * @example
  * ```ts
- * await db.schema
- *   .createTable('users')
- *   .$call(withUuidPrimaryKey())
- *   .execute();
+ * // v4 (default)
+ * .$call(withUuidPrimaryKey())
+ *
+ * // v7 (PostgreSQL 17+)
+ * .$call(withUuidPrimaryKey("id", "v7"))
  * ```
  */
-export function withUuidPrimaryKey(columnName = "id") {
+export function withUuidPrimaryKey(columnName = "id", version: "v4" | "v7") {
   return (ctb: CreateTableBuilder<any, any>) =>
     ctb.addColumn(columnName, "uuid", (col: any) =>
-      col.primaryKey().defaultTo(sql`uuid_generate_v4()`),
+      col
+        .primaryKey()
+        .defaultTo(version === "v7" ? sql`uuidv7()` : sql`uuid_generate_v4()`),
     );
 }
 
