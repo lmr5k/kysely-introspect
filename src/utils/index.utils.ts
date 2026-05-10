@@ -72,8 +72,12 @@ export async function createSingleIndex(
     .column(column)
     .using(options?.type ?? "btree");
 
-  if (options?.unique) idx = idx.unique();
-  if (options?.notNull) idx = idx.where(column, "is not", null);
+  if (options?.unique) {
+    idx = idx.unique();
+  }
+  if (options?.notNull) {
+    idx = idx.where(column, "is not", null);
+  }
 
   await idx.execute();
 }
@@ -103,7 +107,9 @@ export async function createMultiIndex(
     .columns(columns)
     .using(options?.type ?? "btree");
 
-  if (options?.unique) idx = idx.unique();
+  if (options?.unique) {
+    idx = idx.unique();
+  }
   if (options?.notNull) {
     for (const c of columns) {
       idx = idx.where(c, "is not", null);

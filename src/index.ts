@@ -2,9 +2,7 @@ export type { KyselyPgConfig } from "./types/config.types.js";
 
 export {
   setupTimestampIndexesAndTrigger,
-  withCreatedAtColumn,
   withTimestampColumns,
-  withUpdatedAtColumn,
   withUuidPrimaryKey,
 } from "./utils/column.utils.js";
 
@@ -22,5 +20,3 @@ export {
 } from "./utils/kysely.utils.js";
 
 export { setupUpdatedAtTrigger } from "./utils/trigger.utils.js";
-
-export { createEnum } from "./utils/type.utils.js";

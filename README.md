@@ -8,7 +8,6 @@ Migration CLI, schema helpers, and codegen for **Kysely** + **PostgreSQL** proje
 - **Column helpers** - UUID PKs, timestamps, foreign keys via `.$call()` chaining
 - **Index helpers** - single, composite, trigram (GIN) indexes
 - **Trigger helpers** - `updated_at` auto-update trigger
-- **Enum helpers** - create PostgreSQL enum types
 - **Codegen** - introspect your database and generate fully-typed Kysely interfaces
 
 ---
@@ -172,7 +171,6 @@ import {
   createMultiIndex,
   createTrigramIndex,
   setupUpdatedAtTrigger,
-  createEnum,
 } from "kysforge";
 ```
 
@@ -200,29 +198,33 @@ Reads `POSTGRES_HOST/PORT/DB/USER/PASSWORD` from `process.env`.
 
 All helpers are used with Kysely's `.$call()` pattern inside `createTable`.
 
-#### `withUuidPrimaryKey(columnName?)`
+#### `withUuidPrimaryKey(columnName, version)`
 
-Adds a UUID primary key with `uuid_generate_v4()` as its default.
+Adds a UUID primary key column.
 
-**Prerequisite:** `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"` (add in your
-init migration).
+- `"v7"` uses the built-in `uuidv7()` (PostgreSQL 17+, no extension needed) and produces time-ordered values that are friendlier to btree indexes.
+- `"v4"` uses `uuid_generate_v4()` and requires `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"` in your init migration.
 
 ```ts
 await db.schema
   .createTable("users")
-  .$call(withUuidPrimaryKey()) // default column name: 'id'
-  .$call(withUuidPrimaryKey("uid")) // custom name
+  .$call(withUuidPrimaryKey("id", "v7"))
   .execute();
 ```
 
-#### `withTimestampColumns()`
+#### `withTimestampColumns(options?)`
 
-Adds `created_at` and `updated_at` (`timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP`).
+Adds `created_at` and `updated_at` columns (`timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP`).
+
+| Option | Default |
+|---|---|
+| `createdAtColumnName` | `"created_at"` |
+| `updatedAtColumnName` | `"updated_at"` |
 
 ```ts
 await db.schema
   .createTable("posts")
-  .$call(withUuidPrimaryKey())
+  .$call(withUuidPrimaryKey("id", "v7"))
   .$call(withTimestampColumns())
   .execute();
 
@@ -230,8 +232,7 @@ await db.schema
 await setupTimestampIndexesAndTrigger(db, "posts");
 ```
 
-**Prerequisite:** The `update_updated_at_column()` PL/pgSQL function must exist
-in the database. Add it in your first/init migration:
+**Prerequisite:** A PL/pgSQL function named `update_<updatedAtColumnName>_column()` must exist in the database. Add it in your first/init migration:
 
 ```sql
 CREATE OR REPLACE FUNCTION update_updated_at_column()
@@ -242,6 +243,8 @@ BEGIN
 END;
 $$ language 'plpgsql';
 ```
+
+If you use a custom `updatedAtColumnName`, create a matching function (e.g. `update_last_modified_column()`) and pass the same name to `setupUpdatedAtTrigger`.
 
 ---
 
@@ -273,18 +276,13 @@ await createTrigramIndex(db, "products", "name");
 await createTrigramIndex(db, "articles", "body", { notNull: true });
 ```
 
----
+### `setupUpdatedAtTrigger(db, table, columnName?)`
 
-### Enum helpers
+Installs a `BEFORE UPDATE` trigger that calls `update_<columnName>_column()` to keep the timestamp column current. Defaults to `"updated_at"`. Pass a custom name only when you used a non-default column name in `withTimestampColumns`.
 
 ```ts
-await createEnum(db, 'status_type', ['active', 'inactive', 'pending']);
-
-// Use in a table:
-.addColumn('status', sql`status_type`, (col) => col.notNull())
-
-// Drop in down migration (after dropping the table):
-await db.schema.dropType('status_type').execute();
+await setupUpdatedAtTrigger(db, "posts");                        // uses updated_at
+await setupUpdatedAtTrigger(db, "posts", "last_modified");       // custom column
 ```
 
 ---
@@ -300,15 +298,14 @@ import {
   setupTimestampIndexesAndTrigger,
   createSingleIndex,
   createMultiIndex,
-  createEnum,
 } from "kysforge";
 
 export async function up(db: Kysely<any>): Promise<void> {
-  await createEnum(db, "post_status", ["draft", "published", "archived"]);
+  await db.schema.createType("post_status").asEnum(["draft", "published", "archived"]).execute();
 
   await db.schema
     .createTable("posts")
-    .$call(withUuidPrimaryKey())
+    .$call(withUuidPrimaryKey("id", "v7"))
     .$call(withTimestampColumns())
     .addColumn("user_id", "uuid", (col) => col.notNull().references("users").onDelete("cascade"))
     .addColumn("title", "varchar(255)", (col) => col.notNull())

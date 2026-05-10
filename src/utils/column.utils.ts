@@ -11,28 +11,20 @@ import { setupUpdatedAtTrigger } from "./trigger.utils.js";
 /**
  * Adds a UUID primary key column.
  *
- * @param options.columnName - Defaults to `"id"`.
- * @param options.version - `"v4"` uses `uuid_generate_v4()` and requires the
+ * @param columnName - Name of the primary key column (e.g. `"id"`).
+ * @param version - `"v4"` uses `uuid_generate_v4()` and requires the
  *   `uuid-ossp` extension. `"v7"` uses the built-in `uuidv7()` (PostgreSQL 17+,
  *   no extension needed) and produces time-ordered values that are friendlier
  *   to btree indexes.
  *
  * @example
  * ```ts
- * // v7 (default)
- * .$call(withUuidPrimaryKey())
- *
- * // v4 (PostgreSQL 17+)
- * .$call(withUuidPrimaryKey({columnName: "id", version: "v4"}))
+ * .$call(withUuidPrimaryKey("id", "v7"))
  * ```
  */
-export function withUuidPrimaryKey(options?: {
-  columnName?: "id";
-  version?: "v4" | "v7";
-}) {
-  const version = options?.version ?? "v7";
+export function withUuidPrimaryKey(columnName: string, version: "v4" | "v7") {
   return (ctb: CreateTableBuilder<any, any>) =>
-    ctb.addColumn(options?.columnName ?? "id", "uuid", (col: any) =>
+    ctb.addColumn(columnName, "uuid", (col: any) =>
       col
         .primaryKey()
         .defaultTo(version === "v7" ? sql`uuidv7()` : sql`uuid_generate_v4()`),
@@ -44,7 +36,7 @@ export function withUuidPrimaryKey(options?: {
  *
  * @param columnName - Defaults to `"created_at"`.
  */
-export function withCreatedAtColumn(columnName = "created_at") {
+function withCreatedAtColumn(columnName = "created_at") {
   return (ctb: CreateTableBuilder<any, any>) =>
     ctb.addColumn(columnName, "timestamptz", (col: any) =>
       col.defaultTo(sql`CURRENT_TIMESTAMP`).notNull(),
@@ -58,7 +50,7 @@ export function withCreatedAtColumn(columnName = "created_at") {
  *
  * @param columnName - Defaults to `"updated_at"`.
  */
-export function withUpdatedAtColumn(columnName = "updated_at") {
+function withUpdatedAtColumn(columnName = "updated_at") {
   return (ctb: CreateTableBuilder<any, any>) =>
     ctb.addColumn(columnName, "timestamptz", (col: any) =>
       col.defaultTo(sql`CURRENT_TIMESTAMP`).notNull(),
@@ -66,25 +58,36 @@ export function withUpdatedAtColumn(columnName = "updated_at") {
 }
 
 /**
- * Adds both `created_at` and `updated_at` timestamp columns.
+ * Adds `created_at` and `updated_at` timestamp columns (`timestamptz NOT NULL
+ * DEFAULT CURRENT_TIMESTAMP`).
  *
  * Call {@link setupTimestampIndexesAndTrigger} after table creation to wire up
  * the indexes and `updated_at` trigger.
+ *
+ * @param options.createdAtColumnName - Defaults to `"created_at"`.
+ * @param options.updatedAtColumnName - Defaults to `"updated_at"`. If you
+ *   override this, pass the same name to {@link setupUpdatedAtTrigger} so the
+ *   trigger targets the correct column and calls the matching PL/pgSQL function.
  *
  * @example
  * ```ts
  * await db.schema
  *   .createTable('posts')
- *   .$call(withUuidPrimaryKey())
+ *   .$call(withUuidPrimaryKey("id", "v7"))
  *   .$call(withTimestampColumns())
  *   .execute();
  *
  * await setupTimestampIndexesAndTrigger(db, 'posts');
  * ```
  */
-export function withTimestampColumns() {
+export function withTimestampColumns(options?: {
+  createdAtColumnName?: string;
+  updatedAtColumnName?: string;
+}) {
   return (ctb: CreateTableBuilder<any, any>) =>
-    ctb.$call(withCreatedAtColumn()).$call(withUpdatedAtColumn());
+    ctb
+      .$call(withCreatedAtColumn(options?.createdAtColumnName))
+      .$call(withUpdatedAtColumn(options?.updatedAtColumnName));
 }
 
 // ---------------------------------------------------------------------------

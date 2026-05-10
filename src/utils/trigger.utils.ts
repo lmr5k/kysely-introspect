@@ -3,14 +3,21 @@
 import { type Kysely, sql } from "kysely";
 
 /**
- * Creates a `BEFORE UPDATE` trigger on `table` that calls the
- * `update_updated_at_column()` PostgreSQL function to keep the `updated_at`
+ * Creates a `BEFORE UPDATE` trigger on `table` that calls a
+ * `update_<columnName>_column()` PostgreSQL function to keep the timestamp
  * column in sync automatically.
  *
- * **Prerequisite:** the `update_updated_at_column()` function must already
- * exist in the database (typically created in your first/init migration).
+ * The trigger is named `update_<table>_<columnName>` and the called function
+ * must be named `update_<columnName>_column()`.
  *
- * @example
+ * @param columnName - The timestamp column to keep updated. Defaults to
+ *   `"updated_at"`. Must match the column added by {@link withTimestampColumns}
+ *   and the PL/pgSQL function installed in your init migration.
+ *
+ * **Prerequisite:** a PL/pgSQL function named `update_<columnName>_column()`
+ * must already exist in the database (typically created in your first/init
+ * migration). Default example:
+ *
  * ```sql
  * CREATE OR REPLACE FUNCTION update_updated_at_column()
  * RETURNS TRIGGER AS $$
@@ -24,11 +31,13 @@ import { type Kysely, sql } from "kysely";
 export async function setupUpdatedAtTrigger(
   db: Kysely<any>,
   table: string,
+  columnName?: string,
 ): Promise<void> {
+  const name = columnName ?? "updated_at";
   await sql`
-    CREATE TRIGGER update_${sql.raw(table)}_updated_at
+    CREATE TRIGGER update_${sql.raw(table)}_${name}
       BEFORE UPDATE ON ${sql.raw(table)}
       FOR EACH ROW
-      EXECUTE FUNCTION update_updated_at_column()
+      EXECUTE FUNCTION update_${name}_column()
   `.execute(db);
 }
