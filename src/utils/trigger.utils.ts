@@ -31,13 +31,12 @@ import { type Kysely, sql } from "kysely";
 export async function setupUpdatedAtTrigger(
   db: Kysely<any>,
   table: string,
-  columnName?: string,
+  columnName: string = "updated_at",
 ): Promise<void> {
-  const name = columnName ?? "updated_at";
   await sql`
-    CREATE TRIGGER update_${sql.raw(table)}_${sql.raw(name)}
+    CREATE TRIGGER update_${sql.raw(table)}_${sql.raw(columnName)}
       BEFORE UPDATE ON ${sql.raw(table)}
       FOR EACH ROW
-      EXECUTE FUNCTION update_${sql.raw(name)}_column()
+      EXECUTE FUNCTION update_${sql.raw(columnName)}_column()
   `.execute(db);
 }
