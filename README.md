@@ -95,9 +95,12 @@ export default {
     // If omitted, a relative path is derived automatically.
     enumsImportPath: "@my-app/shared",
   },
+  // Optional: include views in the generated output. Defaults to false.
+  // Views are read-only, only a Selectable type is generated (no Insertable/Updateable).
+  views: true,
   overrides: {
     columns: {
-      // Override inferred TypeScript type for specific columns
+      // Override inferred TypeScript type for specific columns or view columns
       "books.type": '"book"',
       "movies.type": '"movie"',
     },
@@ -138,8 +141,17 @@ export type User = Selectable<UsersTable>;
 export type NewUser = Insertable<UsersTable>;
 export type UserUpdate = Updateable<UsersTable>;
 
+// Views, read-only, Selectable only
+export interface ActiveUsersView {
+  id: string | null;
+  email: string | null;
+}
+
+export type ActiveUser = Selectable<ActiveUsersView>;
+
 export interface Database {
   users: UsersTable;
+  active_users: ActiveUsersView;
 }
 ```
 
