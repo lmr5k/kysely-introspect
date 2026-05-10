@@ -50,10 +50,19 @@ export interface KyselyPgConfig {
     enumsImportPath?: string;
   };
 
+  /**
+   * When `true`, database views are introspected and included in the generated
+   * `Database` interface as read-only types (`Selectable` only, no `Insertable`
+   * or `Updateable`, since PostgreSQL does not allow inserts/updates on views).
+   *
+   * @default false
+   */
+  views?: boolean;
+
   overrides?: {
     /**
-     * Map of `"table.column"` keys to TypeScript type strings that replace the
-     * inferred type in the generated Selectable interface.
+     * Map of `"table.column"` or `"view.column"` keys to TypeScript type
+     * strings that replace the inferred type in the generated interface.
      *
      * @example { "books.type": '"book"' }
      */

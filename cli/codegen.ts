@@ -48,6 +48,11 @@ interface TableMetadata {
   columns: ColumnMetadata[];
 }
 
+interface ViewMetadata {
+  name: string;
+  columns: ColumnMetadata[];
+}
+
 interface EnumType {
   name: string;
   values: string[];
@@ -162,7 +167,7 @@ async function getEnumTypes(
   const enumMap = new Map<string, string[]>();
   for (const row of result as any[]) {
     if (!enumMap.has(row.name)) enumMap.set(row.name, []);
-    enumMap.get(row.name)!.push(row.value);
+    enumMap.get(row.name)?.push(row.value);
   }
 
   return Array.from(enumMap.entries()).map(([name, values]) => ({
@@ -174,14 +179,30 @@ async function getEnumTypes(
 async function introspectDatabase(
   db: Kysely<any>,
   config: KyselyPgConfig,
-): Promise<{ tables: TableMetadata[]; enums: EnumType[] }> {
+): Promise<{
+  tables: TableMetadata[];
+  enums: EnumType[];
+  views: ViewMetadata[];
+}> {
   const schemas = config.schemas ?? ["public"];
+
+  const viewRows = await db
+    .selectFrom("information_schema.tables as t")
+    .select(["t.table_name as name", "t.table_schema as schema"])
+    .where("t.table_schema", "in", schemas)
+    .where("t.table_type", "=", "VIEW")
+    .orderBy("t.table_name")
+    .execute();
+  const viewNames = new Set((viewRows as any[]).map((r) => r.name));
 
   const allTables = await db.introspection.getTables();
   const enumTypes = await getEnumTypes(db, schemas);
   const generatedMap = await getGeneratedColumns(db, schemas);
 
-  const tables = allTables.filter((t) => schemas.includes(t.schema ?? "public"));
+  const tables = allTables.filter(
+    (table) =>
+      schemas.includes(table.schema ?? "public") && !viewNames.has(table.name),
+  );
 
   const tableMetadata: TableMetadata[] = tables.map((table) => ({
     name: table.name,
@@ -191,12 +212,49 @@ async function introspectDatabase(
       isNullable: col.isNullable,
       hasDefaultValue: col.hasDefaultValue,
       isGenerated:
-        generatedMap.get(`${table.schema ?? "public"}.${table.name}.${col.name}`) ?? false,
+        generatedMap.get(
+          `${table.schema ?? "public"}.${table.name}.${col.name}`,
+        ) ?? false,
       overrideType: config.overrides?.columns?.[`${table.name}.${col.name}`],
     })),
   }));
 
-  return { tables: tableMetadata, enums: enumTypes };
+  let views: ViewMetadata[] = [];
+  if (config.views && viewRows.length > 0) {
+    const colRows = await db
+      .selectFrom("information_schema.columns as c")
+      .select([
+        "c.table_schema as table_schema",
+        "c.table_name as table_name",
+        "c.column_name as column_name",
+        "c.udt_name as data_type",
+        "c.is_nullable as is_nullable",
+      ])
+      .where("c.table_schema", "in", schemas)
+      .where("c.table_name", "in", Array.from(viewNames))
+      .orderBy("c.table_name")
+      .orderBy("c.ordinal_position")
+      .execute();
+
+    views = viewRows.map((view) => ({
+      name: view.name,
+      columns: colRows
+        .filter(
+          (c) => c.table_name === view.name && c.table_schema === view.schema,
+        )
+        .map((c) => ({
+          name: c.column_name,
+          dataType: c.data_type,
+          isNullable: c.is_nullable === "YES",
+          hasDefaultValue: false,
+          isGenerated: false,
+          overrideType:
+            config.overrides?.columns?.[`${view.name}.${c.column_name}`],
+        })),
+    }));
+  }
+
+  return { tables: tableMetadata, enums: enumTypes, views };
 }
 
 // ---------------------------------------------------------------------------
@@ -219,10 +277,14 @@ function toEnumKey(value: string): string {
 
 function mapDataType(dataType: string, enumTypes: EnumType[]): string {
   const enumType = enumTypes.find((e) => e.name === dataType);
-  if (enumType) return toPascalCase(enumType.name);
+  if (enumType) {
+    return toPascalCase(enumType.name);
+  }
 
   const mapped = TYPE_MAPPING[dataType.toLowerCase()];
-  if (mapped) return mapped;
+  if (mapped) {
+    return mapped;
+  }
 
   console.warn(`Unknown data type "${dataType}" - defaulting to "unknown"`);
   return "unknown";
@@ -261,6 +323,7 @@ function generateDatabaseFile(
   tables: TableMetadata[],
   enums: EnumType[],
   config: KyselyPgConfig,
+  views: ViewMetadata[] = [],
 ): string {
   const separateEnumsFile = !!config.output.enums;
   const enumsImportPath = config.output.enumsImportPath;
@@ -335,12 +398,42 @@ function generateDatabaseFile(
     out += `export type ${singular}Update = Updateable<${ifaceName}>;\n\n`;
   }
 
+  if (views.length > 0) {
+    out += `// ====================================\n`;
+    out += `// View Interfaces (read-only)\n`;
+    out += `// ====================================\n\n`;
+
+    for (const view of views) {
+      const viewName = toPascalCase(view.name);
+      const ifaceName = `${viewName}View`;
+
+      out += `export interface ${ifaceName} {\n`;
+      for (const col of view.columns) {
+        const tsType = mapDataType(col.dataType, enums);
+        const selectType = col.overrideType ?? tsType;
+        const nullable = col.isNullable ? " | null" : "";
+        out += `  ${col.name}: ${selectType}${nullable};`;
+        if (col.overrideType) {
+          out += ` // codegen override - original: '${tsType}'`;
+        }
+        out += "\n";
+      }
+      out += `}\n\n`;
+
+      const singular = pluralize.singular(viewName);
+      out += `export type ${singular} = Selectable<${ifaceName}>;\n\n`;
+    }
+  }
+
   out += `// ====================================\n`;
   out += `// Database Interface\n`;
   out += `// ====================================\n\n`;
   out += `export interface Database {\n`;
   for (const table of tables) {
     out += `  ${table.name}: ${toPascalCase(table.name)}Table;\n`;
+  }
+  for (const view of views) {
+    out += `  ${view.name}: ${toPascalCase(view.name)}View;\n`;
   }
   out += `}\n`;
 
@@ -352,6 +445,8 @@ function generateDatabaseFile(
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
+  console.log("§hello");
+
   // Parse --config flag
   const args = process.argv.slice(2);
   const configFlagIdx = args.indexOf("--config");
@@ -366,9 +461,9 @@ async function main(): Promise<void> {
   try {
     const schemas = config.schemas ?? ["public"];
     console.info(`Introspecting database (schemas: ${schemas.join(", ")})...`);
-    const { tables, enums } = await introspectDatabase(db, config);
+    const { tables, enums, views } = await introspectDatabase(db, config);
     console.info(
-      `Found ${tables.length} table(s) and ${enums.length} enum(s).`,
+      `Found ${tables.length} table(s), ${enums.length} enum(s), and ${views.length} view(s).`,
     );
 
     // Write enums file (if separate output configured)
@@ -380,7 +475,11 @@ async function main(): Promise<void> {
 
     // Write database types file
     const dbPath = nodePath.resolve(process.cwd(), config.output.database);
-    writeFileSync(dbPath, generateDatabaseFile(tables, enums, config), "utf-8");
+    writeFileSync(
+      dbPath,
+      generateDatabaseFile(tables, enums, config, views),
+      "utf-8",
+    );
     console.info(`Database types written to: ${dbPath}`);
   } catch (error) {
     console.error("Codegen failed:", error);
