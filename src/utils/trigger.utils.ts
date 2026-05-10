@@ -35,9 +35,9 @@ export async function setupUpdatedAtTrigger(
 ): Promise<void> {
   const name = columnName ?? "updated_at";
   await sql`
-    CREATE TRIGGER update_${sql.raw(table)}_${name}
+    CREATE TRIGGER update_${sql.raw(table)}_${sql.raw(name)}
       BEFORE UPDATE ON ${sql.raw(table)}
       FOR EACH ROW
-      EXECUTE FUNCTION update_${name}_column()
+      EXECUTE FUNCTION update_${sql.raw(name)}_column()
   `.execute(db);
 }

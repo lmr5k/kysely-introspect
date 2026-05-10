@@ -107,8 +107,16 @@ export function withTimestampColumns(options?: {
 export async function setupTimestampIndexesAndTrigger(
   db: Kysely<any>,
   tableName: string,
+  options?: {
+    skipCreatedAt?: boolean;
+    skipUpdatedAt?: boolean;
+  },
 ): Promise<void> {
-  await createSingleIndex(db, tableName, "updated_at");
-  await createSingleIndex(db, tableName, "created_at");
-  await setupUpdatedAtTrigger(db, tableName);
+  if (!options?.skipCreatedAt) {
+    await createSingleIndex(db, tableName, "updated_at");
+  }
+  if (!options?.skipUpdatedAt) {
+    await createSingleIndex(db, tableName, "created_at");
+    await setupUpdatedAtTrigger(db, tableName);
+  }
 }
