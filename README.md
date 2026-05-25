@@ -33,7 +33,7 @@ npm install postgres   # only if you use the PG codegen
 ## PostgreSQL
 
 ```ts
-import { pgCodegen } from "kysforge";
+import { pgCodegen } from "kysforge/pg";
 
 await pgCodegen({
   connection: {
@@ -117,7 +117,7 @@ Uses Node's built-in `node:sqlite`, no native dependency required.
 > **Node 24+:** no flag needed.
 
 ```ts
-import { sqliteCodegen } from "kysforge";
+import { sqliteCodegen } from "kysforge/sqlite";
 
 await sqliteCodegen({
   databasePath: "./data/app.db",
