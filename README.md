@@ -35,7 +35,7 @@ npm install postgres   # only if you use the PG codegen
 ```ts
 import { pgCodegen } from "kysforge/pg";
 
-await pgCodegen({
+const result = await pgCodegen({
   connection: {
     host: "localhost",
     port: 5432,          // optional, defaults to 5432
@@ -67,7 +67,16 @@ await pgCodegen({
     },
   },
 });
+
+// `result` is a PgCodegenResult, log it, print warnings, exit non-zero
+// on unknown types, etc. kysforge itself does not log or call process.exit.
+console.info(
+  `Generated ${result.tables} table(s), ${result.enums} enum(s), ${result.views} view(s)`,
+);
+for (const w of result.warnings) console.warn(w);
 ```
+
+The function returns a `PgCodegenResult` with the counts, the resolved `databasePath` / `enumsPath`, the `schemas` that were introspected, and a `warnings` array (e.g. unknown data types). On failure it throws, wrap the call in `try/catch` if you need custom error handling.
 
 How you load the connection settings is up to you, read a `.env` file in your own script, pull from a secret manager, hard-code in dev, etc. `kysforge` itself does not touch `process.env`.
 
@@ -119,7 +128,7 @@ Uses Node's built-in `node:sqlite`, no native dependency required.
 ```ts
 import { sqliteCodegen } from "kysforge/sqlite";
 
-await sqliteCodegen({
+const result = await sqliteCodegen({
   databasePath: "./data/app.db",
 
   output: {
@@ -136,6 +145,13 @@ await sqliteCodegen({
     },
   },
 });
+
+// `result` is a SqliteCodegenResult with `tables`, `views`, `databasePath`,
+// and a `warnings` array. Errors are thrown rather than logged.
+console.info(
+  `Generated ${result.tables} table(s) and ${result.views} view(s)`,
+);
+for (const w of result.warnings) console.warn(w);
 ```
 
 ### Type mapping notes
@@ -147,7 +163,7 @@ SQLite stores values under five storage classes (INTEGER, REAL, TEXT, BLOB, NULL
 - `TEXT`, `VARCHAR(n)`, `CHAR`, `CLOB` → `string`
 - `BLOB` → `Buffer`
 
-Anything else (e.g. `BOOLEAN`, `DATETIME`, `JSONB`, custom names) logs a warning and resolves to `unknown`. Use the `overrides` map to plug in the type you actually want for those columns.
+Anything else (e.g. `BOOLEAN`, `DATETIME`, `JSONB`, custom names) is recorded in the result's `warnings` array and resolves to `unknown`. Use the `overrides` map to plug in the type you actually want for those columns.
 
 `INTEGER PRIMARY KEY` columns are detected as auto-assigned and emitted as `Generated<number>`. `STORED` and `VIRTUAL` generated columns are emitted as `ColumnType<T, never, never>`.
 

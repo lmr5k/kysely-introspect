@@ -310,7 +310,11 @@ function toEnumKey(value: string): string {
     .join("");
 }
 
-function mapDataType(dataType: string, enumTypes: EnumType[]): string {
+function mapDataType(
+  dataType: string,
+  enumTypes: EnumType[],
+  warnings: string[],
+): string {
   const enumType = enumTypes.find((e) => e.name === dataType);
   if (enumType) {
     return toPascalCase(enumType.name);
@@ -321,7 +325,7 @@ function mapDataType(dataType: string, enumTypes: EnumType[]): string {
     return mapped;
   }
 
-  console.warn(`Unknown data type "${dataType}" - defaulting to "unknown"`);
+  warnings.push(`Unknown data type "${dataType}" - defaulting to "unknown"`);
   return "unknown";
 }
 
@@ -358,6 +362,7 @@ function generateDatabaseFile(
   tables: TableMetadata[],
   enums: EnumType[],
   config: KysforgePgConfig,
+  warnings: string[],
   views: ViewMetadata[] = [],
 ): string {
   const enumsImportPath = config.output.enumsImportPath;
@@ -401,7 +406,7 @@ function generateDatabaseFile(
 
     out += `export interface ${ifaceName} {\n`;
     for (const col of table.columns) {
-      const tsType = mapDataType(col.dataType, enums);
+      const tsType = mapDataType(col.dataType, enums, warnings);
       const selectType = col.overrideType ?? tsType;
       const nullable = col.isNullable ? " | null" : "";
       const isTs = isTimestampColumn(col);
@@ -442,7 +447,7 @@ function generateDatabaseFile(
 
       out += `export interface ${ifaceName} {\n`;
       for (const col of view.columns) {
-        const tsType = mapDataType(col.dataType, enums);
+        const tsType = mapDataType(col.dataType, enums, warnings);
         const selectType = col.overrideType ?? tsType;
         const nullable = col.isNullable ? " | null" : "";
         out += `  ${col.name}: ${selectType}${nullable};`;
@@ -477,35 +482,51 @@ function generateDatabaseFile(
 // runner
 // ---------------------------------------------------------------------------
 
-export async function pgCodegen(config: KysforgePgConfig): Promise<void> {
+export interface PgCodegenResult {
+  tables: number;
+  enums: number;
+  views: number;
+  schemas: string[];
+  databasePath: string;
+  enumsPath?: string;
+  warnings: string[];
+}
+
+export async function pgCodegen(
+  config: KysforgePgConfig,
+): Promise<PgCodegenResult> {
   const db = createDbConnection(config);
+  const warnings: string[] = [];
 
   try {
     const schemas = config.schemas ?? ["public"];
-    console.info(`Introspecting database (schemas: ${schemas.join(", ")})...`);
     const { tables, enums, views } = await introspectDatabase(db, config);
-    console.info(
-      `Found ${tables.length} table(s), ${enums.length} enum(s), and ${views.length} view(s).`,
-    );
 
-    // Write enums file (if separate output configured)
+    let enumsPath: string | undefined;
     if (config.output.enums) {
-      const enumsPath = nodePath.resolve(process.cwd(), config.output.enums);
+      enumsPath = nodePath.resolve(process.cwd(), config.output.enums);
       writeFileSync(enumsPath, generateEnumFile(enums), "utf-8");
-      console.info(`Enums written to:    ${enumsPath}`);
     }
 
-    // Write database types file
-    const dbPath = nodePath.resolve(process.cwd(), config.output.database);
+    const databasePath = nodePath.resolve(
+      process.cwd(),
+      config.output.database,
+    );
     writeFileSync(
-      dbPath,
-      generateDatabaseFile(tables, enums, config, views),
+      databasePath,
+      generateDatabaseFile(tables, enums, config, warnings, views),
       "utf-8",
     );
-    console.info(`Database types written to: ${dbPath}`);
-  } catch (error) {
-    console.error("Codegen failed:", error);
-    process.exit(1);
+
+    return {
+      tables: tables.length,
+      enums: enums.length,
+      views: views.length,
+      schemas,
+      databasePath,
+      enumsPath,
+      warnings,
+    };
   } finally {
     await db.destroy();
   }
