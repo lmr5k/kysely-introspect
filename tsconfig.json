@@ -12,7 +12,8 @@
     "strict": true,
     "skipLibCheck": true,
     "allowSyntheticDefaultImports": true,
-    "baseUrl": "."
+    "baseUrl": ".",
+    "types": ["node"]
   },
   "include": ["src/**/*", "cli/**/*"],
   "exclude": ["node_modules", "dist"]

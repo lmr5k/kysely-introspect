@@ -1,33 +1,74 @@
-#!/usr/bin/env node
-
-/** biome-ignore-all lint/suspicious/noExplicitAny: Kysely needs any - schema is unknown at codegen time */
-
-import "dotenv/config";
+/** biome-ignore-all lint/suspicious/noExplicitAny: Kysely needs any, schema is unknown at codegen time */
 
 import { writeFileSync } from "node:fs";
 import * as nodePath from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
-import { Pool } from "pg";
+import { Kysely } from "kysely";
+import { PostgresJSDialect } from "kysely-postgres-js";
 import pluralize from "pluralize";
-import type { KyselyPgConfig } from "../src/types/config.types.js";
+import postgres from "postgres";
 
 // ---------------------------------------------------------------------------
-// Config loading
+// Config for introspection + codegen
 // ---------------------------------------------------------------------------
 
-async function loadConfig(configPath: string): Promise<KyselyPgConfig> {
-  const resolved = nodePath.resolve(process.cwd(), configPath);
-  try {
-    const mod = await import(resolved);
-    const config: KyselyPgConfig = mod.default ?? mod;
-    return config;
-  } catch (err) {
-    console.error(`Failed to load config from "${resolved}":`, err);
-    console.error(
-      "Make sure your config file exists and is a valid ESM module.",
-    );
-    process.exit(1);
-  }
+export interface KysforgePgConfig {
+  /**
+   * PostgreSQL connection settings. All fields except `port` are required.
+   * `port` defaults to `5432`.
+   */
+  connection: {
+    host: string;
+    port?: number;
+    database: string;
+    user: string;
+    password: string;
+  };
+
+  /**
+   * PostgreSQL schemas to introspect. Defaults to `["public"]`.
+   *
+   * @example ["public", "auth"]
+   */
+  schemas?: string[];
+
+  output: {
+    /** Absolute or cwd-relative path for the generated database types file. */
+    database: string;
+
+    /**
+     * Absolute or cwd-relative path for the generated enum types file.
+     * If omitted, enums are written into the same file as the database types.
+     */
+    enums?: string;
+
+    /**
+     * Module specifier used to import enum types inside the generated database
+     * file (e.g. `"@my-app/shared"`).
+     *
+     * Only relevant when `enums` points to a separate file.
+     * If omitted, the generator derives a relative import path automatically.
+     */
+    enumsImportPath?: string;
+  };
+
+  /**
+   * When `true`, database views are introspected and included in the generated
+   * `Database` interface as read-only types (`Selectable` only, no `Insertable`
+   * or `Updateable`, since PostgreSQL does not allow inserts/updates on views).
+   *
+   * @default false
+   */
+  views?: boolean;
+
+  overrides?: {
+    /**
+     * Map of `"table.column"` or `"view.column"` keys to TypeScript type
+     * strings that replace the inferred type in the generated interface.
+     *
+     * @example { "books.type": '"book"' }
+     */
+    columns?: Record<string, string>;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -104,24 +145,18 @@ const TYPE_MAPPING: Record<string, string> = {
   _uuid: "string[]",
 };
 
-function createDbConnection(): Kysely<any> {
-  const config = {
-    host: process.env.POSTGRES_HOST,
-    port: parseInt(process.env.POSTGRES_PORT ?? "5432", 10),
-    database: process.env.POSTGRES_DB,
-    user: process.env.POSTGRES_USER,
-    password: process.env.POSTGRES_PASSWORD,
-  };
-
-  if (!config.host || !config.database || !config.user || !config.password) {
-    console.error(
-      "Missing required env vars: POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD",
-    );
-    process.exit(1);
-  }
-
+function createDbConnection(config: KysforgePgConfig): Kysely<any> {
   return new Kysely<any>({
-    dialect: new PostgresDialect({ pool: new Pool(config) }),
+    dialect: new PostgresJSDialect({
+      postgres: postgres({
+        host: config.connection.host,
+        port: config.connection.port ?? 5432,
+        database: config.connection.database,
+        user: config.connection.user,
+        password: config.connection.password,
+        max: 1,
+      }),
+    }),
   });
 }
 
@@ -178,7 +213,7 @@ async function getEnumTypes(
 
 async function introspectDatabase(
   db: Kysely<any>,
-  config: KyselyPgConfig,
+  config: KysforgePgConfig,
 ): Promise<{
   tables: TableMetadata[];
   enums: EnumType[];
@@ -275,7 +310,11 @@ function toEnumKey(value: string): string {
     .join("");
 }
 
-function mapDataType(dataType: string, enumTypes: EnumType[]): string {
+function mapDataType(
+  dataType: string,
+  enumTypes: EnumType[],
+  warnings: string[],
+): string {
   const enumType = enumTypes.find((e) => e.name === dataType);
   if (enumType) {
     return toPascalCase(enumType.name);
@@ -286,7 +325,7 @@ function mapDataType(dataType: string, enumTypes: EnumType[]): string {
     return mapped;
   }
 
-  console.warn(`Unknown data type "${dataType}" - defaulting to "unknown"`);
+  warnings.push(`Unknown data type "${dataType}" - defaulting to "unknown"`);
   return "unknown";
 }
 
@@ -322,10 +361,10 @@ function generateEnumFile(enums: EnumType[]): string {
 function generateDatabaseFile(
   tables: TableMetadata[],
   enums: EnumType[],
-  config: KyselyPgConfig,
+  config: KysforgePgConfig,
+  warnings: string[],
   views: ViewMetadata[] = [],
 ): string {
-  const separateEnumsFile = !!config.output.enums;
   const enumsImportPath = config.output.enumsImportPath;
 
   let out = `// Auto-generated by kysforge. Do not edit manually.\n`;
@@ -335,7 +374,7 @@ function generateDatabaseFile(
 
   if (enums.length > 0) {
     const names = enums.map((e) => toPascalCase(e.name)).sort();
-    if (separateEnumsFile) {
+    if (config.output.enums) {
       // Derive a relative import path if enumsImportPath is not set
       const importFrom =
         enumsImportPath ??
@@ -343,12 +382,11 @@ function generateDatabaseFile(
           const dbDir = nodePath.dirname(
             nodePath.resolve(process.cwd(), config.output.database),
           );
-          const enumsAbs = nodePath.resolve(
-            process.cwd(),
-            config.output.enums!,
-          );
+          const enumsAbs = nodePath.resolve(process.cwd(), config.output.enums);
           let rel = nodePath.relative(dbDir, enumsAbs).replace(/\.ts$/, ".js");
-          if (!rel.startsWith(".")) rel = `./${rel}`;
+          if (!rel.startsWith(".")) {
+            rel = `./${rel}`;
+          }
           return rel;
         })();
       out += `\nimport type { ${names.join(", ")} } from "${importFrom}";\n`;
@@ -368,7 +406,7 @@ function generateDatabaseFile(
 
     out += `export interface ${ifaceName} {\n`;
     for (const col of table.columns) {
-      const tsType = mapDataType(col.dataType, enums);
+      const tsType = mapDataType(col.dataType, enums, warnings);
       const selectType = col.overrideType ?? tsType;
       const nullable = col.isNullable ? " | null" : "";
       const isTs = isTimestampColumn(col);
@@ -409,7 +447,7 @@ function generateDatabaseFile(
 
       out += `export interface ${ifaceName} {\n`;
       for (const col of view.columns) {
-        const tsType = mapDataType(col.dataType, enums);
+        const tsType = mapDataType(col.dataType, enums, warnings);
         const selectType = col.overrideType ?? tsType;
         const nullable = col.isNullable ? " | null" : "";
         out += `  ${col.name}: ${selectType}${nullable};`;
@@ -441,52 +479,55 @@ function generateDatabaseFile(
 }
 
 // ---------------------------------------------------------------------------
-// Entry point
+// runner
 // ---------------------------------------------------------------------------
 
-async function main(): Promise<void> {
-  console.log("§hello");
+export interface PgCodegenResult {
+  tables: number;
+  enums: number;
+  views: number;
+  schemas: string[];
+  databasePath: string;
+  enumsPath?: string;
+  warnings: string[];
+}
 
-  // Parse --config flag
-  const args = process.argv.slice(2);
-  const configFlagIdx = args.indexOf("--config");
-  const configPath =
-    configFlagIdx !== -1 && args[configFlagIdx + 1]
-      ? args[configFlagIdx + 1]
-      : (process.env.KYSELY_PG_CONFIG ?? "kysforge.config.js");
-
-  const config = await loadConfig(configPath);
-  const db = createDbConnection();
+export async function pgCodegen(
+  config: KysforgePgConfig,
+): Promise<PgCodegenResult> {
+  const db = createDbConnection(config);
+  const warnings: string[] = [];
 
   try {
     const schemas = config.schemas ?? ["public"];
-    console.info(`Introspecting database (schemas: ${schemas.join(", ")})...`);
     const { tables, enums, views } = await introspectDatabase(db, config);
-    console.info(
-      `Found ${tables.length} table(s), ${enums.length} enum(s), and ${views.length} view(s).`,
-    );
 
-    // Write enums file (if separate output configured)
+    let enumsPath: string | undefined;
     if (config.output.enums) {
-      const enumsPath = nodePath.resolve(process.cwd(), config.output.enums);
+      enumsPath = nodePath.resolve(process.cwd(), config.output.enums);
       writeFileSync(enumsPath, generateEnumFile(enums), "utf-8");
-      console.info(`Enums written to:    ${enumsPath}`);
     }
 
-    // Write database types file
-    const dbPath = nodePath.resolve(process.cwd(), config.output.database);
+    const databasePath = nodePath.resolve(
+      process.cwd(),
+      config.output.database,
+    );
     writeFileSync(
-      dbPath,
-      generateDatabaseFile(tables, enums, config, views),
+      databasePath,
+      generateDatabaseFile(tables, enums, config, warnings, views),
       "utf-8",
     );
-    console.info(`Database types written to: ${dbPath}`);
-  } catch (error) {
-    console.error("Codegen failed:", error);
-    process.exit(1);
+
+    return {
+      tables: tables.length,
+      enums: enums.length,
+      views: views.length,
+      schemas,
+      databasePath,
+      enumsPath,
+      warnings,
+    };
   } finally {
     await db.destroy();
   }
 }
-
-export { main as runCodegen };

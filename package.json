@@ -1,21 +1,20 @@
 {
   "name": "kysforge",
-  "version": "0.1.15",
-  "description": "Migration CLI, schema helpers, and codegen for Kysely + PostgreSQL projects.",
+  "version": "0.2.3",
+  "description": "Codegen for Kysely + PostgreSQL/SQLite projects.",
   "license": "MIT",
   "repository": "gitlab:Mr5K/kysforge",
   "author": "",
   "type": "module",
-  "main": "./dist/src/index.js",
-  "types": "./dist/src/index.d.ts",
   "exports": {
-    ".": {
-      "types": "./dist/src/index.d.ts",
-      "import": "./dist/src/index.js"
+    "./pg": {
+      "types": "./dist/pg-codegen.d.ts",
+      "import": "./dist/pg-codegen.js"
+    },
+    "./sqlite": {
+      "types": "./dist/sqlite-codegen.d.ts",
+      "import": "./dist/sqlite-codegen.js"
     }
-  },
-  "bin": {
-    "kysforge": "./dist/cli/main.js"
   },
   "files": [
     "dist",
@@ -25,32 +24,30 @@
     "build": "tsc"
   },
   "dependencies": {
-    "dotenv": "16.6.1",
     "pluralize": "8.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.7",
-    "@types/node": "22.19.15",
-    "@types/pg": "8.16.0",
+    "@types/node": "24.12.4",
     "@types/pluralize": "0.0.33",
-    "kysely": "0.28.14",
-    "pg": "8.17.0",
+    "kysely": "0.29.2",
+    "kysely-postgres-js": "3.0.0",
     "typescript": "5.8.3"
   },
   "peerDependencies": {
     "kysely": ">=0.27.0",
-    "pg": ">=8.0.0"
+    "postgres": "^3.4.9"
   },
   "keywords": [
     "kysely",
     "postgresql",
+    "sqlite",
     "postgres",
-    "migrations",
     "codegen",
     "typescript",
     "database"
   ],
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.0.0"
   }
 }
