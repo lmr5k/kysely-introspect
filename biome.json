@@ -7,7 +7,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/dist", "!**/*.generated.*"]
+    "includes": ["**", "!**/dist", "!**/*.generated.*", "!package.json"]
   },
   "formatter": {
     "enabled": true,
