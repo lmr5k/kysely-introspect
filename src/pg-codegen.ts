@@ -2,10 +2,9 @@
 
 import { writeFileSync } from "node:fs";
 import * as nodePath from "node:path";
-import { Kysely } from "kysely";
-import { PostgresJSDialect } from "kysely-postgres-js";
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool } from "pg";
 import pluralize from "pluralize";
-import postgres from "postgres";
 
 // ---------------------------------------------------------------------------
 // Config for introspection + codegen
@@ -147,8 +146,8 @@ const TYPE_MAPPING: Record<string, string> = {
 
 function createDbConnection(config: KysforgePgConfig): Kysely<any> {
   return new Kysely<any>({
-    dialect: new PostgresJSDialect({
-      postgres: postgres({
+    dialect: new PostgresDialect({
+      pool: new Pool({
         host: config.connection.host,
         port: config.connection.port ?? 5432,
         database: config.connection.database,
