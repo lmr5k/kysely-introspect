@@ -17,7 +17,7 @@ A small, programmatic codegen library. No CLI, no env-var magic, you import a fu
   - On Node **22–23**, run your script with `--experimental-sqlite`
   - On Node **24+**, `node:sqlite` is stable and no flag is needed
 - `kysely >= 0.27` as a peer dep
-- For PostgreSQL: `postgres ^3.4` as a peer dep
+- For PostgreSQL: `pg >=8.00.0` as a peer dep
 
 ## Installation
 
@@ -25,7 +25,7 @@ A small, programmatic codegen library. No CLI, no env-var magic, you import a fu
 npm install kysforge
 # peer deps
 npm install kysely
-npm install postgres   # only if you use the PG codegen
+npm install pg   # only if you use the PG codegen
 ```
 
 ---
@@ -172,5 +172,5 @@ Anything else (e.g. `BOOLEAN`, `DATETIME`, `JSONB`, custom names) is recorded in
 ## Resources
 
 - [Kysely documentation](https://kysely.dev/)
-- [`postgres` driver](https://github.com/porsager/postgres)
+- [`pg` driver](https://github.com/brianc/node-postgres)
 - [Node `node:sqlite` docs](https://nodejs.org/api/sqlite.html)

@@ -15,6 +15,6 @@
     "baseUrl": ".",
     "types": ["node"]
   },
-  "include": ["src/**/*", "cli/**/*"],
+  "include": ["src/**/*"],
   "exclude": ["node_modules", "dist"]
 }

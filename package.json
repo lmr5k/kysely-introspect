@@ -3,9 +3,20 @@
   "version": "0.2.3",
   "description": "Codegen for Kysely + PostgreSQL/SQLite projects.",
   "license": "MIT",
-  "repository": "gitlab:Mr5K/kysforge",
-  "author": "",
+  "repository": {
+    "type": "git",
+    "url": "git+https://gitlab.com/Mr5K/kysforge.git"
+  },
+  "homepage": "https://gitlab.com/Mr5K/kysforge#readme",
+  "bugs": {
+    "url": "https://gitlab.com/Mr5K/kysforge/-/issues"
+  },
+  "author": "Leon Mrosewski",
   "type": "module",
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     "./pg": {
       "types": "./dist/pg-codegen.d.ts",
@@ -16,12 +27,16 @@
       "import": "./dist/sqlite-codegen.js"
     }
   },
-  "files": [
-    "dist",
-    "README.md"
-  ],
+  "files": ["dist", "README.md"],
   "scripts": {
-    "build": "tsc"
+    "build": "tsc",
+    "clean": "rm -rf dist",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run lint && npm run typecheck",
+    "prepublishOnly": "npm run clean && npm run check && npm run build",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "pluralize": "8.0.0"
@@ -29,14 +44,14 @@
   "devDependencies": {
     "@biomejs/biome": "2.4.7",
     "@types/node": "24.12.4",
+    "@types/pg": "8.20.0",
     "@types/pluralize": "0.0.33",
     "kysely": "0.29.2",
-    "kysely-postgres-js": "3.0.0",
     "typescript": "5.8.3"
   },
   "peerDependencies": {
     "kysely": ">=0.27.0",
-    "postgres": "^3.4.9"
+    "pg": ">=8.00.0"
   },
   "keywords": [
     "kysely",

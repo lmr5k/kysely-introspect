@@ -1,0 +1,74 @@
+default:
+  image: node:22-alpine
+  cache:
+    key:
+      files:
+        - package-lock.json
+    paths:
+      - .npm/
+
+variables:
+  npm_config_cache: "$CI_PROJECT_DIR/.npm"
+
+stages:
+  - verify
+  - publish
+  - release
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+verify:
+  stage: verify
+  script:
+    - npm ci --prefer-offline --no-audit --fund=false
+    - npm run check
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$/
+
+publish:
+  stage: publish
+  needs:
+    - verify
+  id_tokens:
+    NPM_ID_TOKEN:
+      aud: npm:registry.npmjs.org
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$/
+  before_script:
+    - apk add --no-cache git
+    - npm install -g npm@latest
+  script:
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - MANIFEST_VERSION=$(node -p "require('./package.json').version")
+    - |
+      if [ "$MANIFEST_VERSION" != "$VERSION" ]; then
+        echo "Tag version ($VERSION) does not match package.json version ($MANIFEST_VERSION)."
+        exit 1
+      fi
+    - npm ci --prefer-offline --no-audit --fund=false
+    - npm run build
+    - npm publish --access public
+
+release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  before_script: []
+  cache: []
+  needs:
+    - job: publish
+  script:
+    - echo "Creating GitLab Release for $CI_COMMIT_TAG"
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: "$CI_COMMIT_TAG"
+    description: "Published to npm: https://www.npmjs.com/package/kysforge/v/${CI_COMMIT_TAG#v}"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$/
