@@ -23,8 +23,8 @@
       "import": "./dist/pg-codegen.js"
     },
     "./sqlite": {
-      "types": "./dist/sqlite-codegen.d.ts",
-      "import": "./dist/sqlite-codegen.js"
+      "types": "./dist/sqlite/index.d.ts",
+      "import": "./dist/sqlite/index.js"
     }
   },
   "files": [
