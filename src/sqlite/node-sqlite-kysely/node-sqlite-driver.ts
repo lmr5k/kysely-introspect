@@ -11,10 +11,10 @@ import {
   type TransactionSettings,
 } from "kysely";
 
-import Mutex from "./mutex.js";
-import NodeSqliteConnection from "./node-sqlite-connection.js";
+import { Mutex } from "./mutex.js";
+import { NodeSqliteConnection } from "./node-sqlite-connection.js";
 
-class NodeSqliteDriver implements Driver, AsyncDisposable {
+export class NodeSqliteDriver implements Driver, AsyncDisposable {
   #args: ConstructorParameters<typeof DatabaseSync>;
   #connection: NodeSqliteConnection | undefined;
   #mutex = new Mutex();
@@ -112,5 +112,3 @@ const savepointCommand = (
     RawNode.createWithSql(command),
     IdentifierNode.create(savepointName),
   ]);
-
-export default NodeSqliteDriver;

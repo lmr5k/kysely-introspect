@@ -1,4 +1,4 @@
-class Mutex {
+export class Mutex {
   #promise: Promise<void> | undefined;
   #resolve: (() => void) | undefined;
 
@@ -16,5 +16,3 @@ class Mutex {
     resolve?.();
   }
 }
-
-export default Mutex;

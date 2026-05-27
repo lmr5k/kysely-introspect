@@ -1,7 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { CompiledQuery, DatabaseConnection, QueryResult } from "kysely";
 
-class NodeSqliteConnection implements DatabaseConnection, Disposable {
+export class NodeSqliteConnection implements DatabaseConnection, Disposable {
   #db: DatabaseSync;
 
   constructor(...args: ConstructorParameters<typeof DatabaseSync>) {
@@ -76,5 +76,3 @@ class NodeSqliteConnection implements DatabaseConnection, Disposable {
     }
   }
 }
-
-export default NodeSqliteConnection;

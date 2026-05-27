@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import * as nodePath from "node:path";
 import { Kysely, sql } from "kysely";
 import pluralize from "pluralize";
-import NodeSqliteDialect from "./node-sqlite-kysely/node-sqlite-dialect.js";
+import { NodeSqliteDialect } from "./node-sqlite-kysely/node-sqlite-dialect.js";
 
 // ---------------------------------------------------------------------------
 // Config for introspection + codegen

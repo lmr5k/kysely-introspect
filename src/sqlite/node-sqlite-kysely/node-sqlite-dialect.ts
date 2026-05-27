@@ -9,9 +9,9 @@ import {
   SqliteIntrospector,
   SqliteQueryCompiler,
 } from "kysely";
-import NodeSqliteDriver from "./node-sqlite-driver.js";
+import { NodeSqliteDriver } from "./node-sqlite-driver.js";
 
-class NodeSqliteDialect implements Dialect {
+export class NodeSqliteDialect implements Dialect {
   readonly #args: ConstructorParameters<typeof DatabaseSync>;
 
   constructor(...args: ConstructorParameters<typeof DatabaseSync>) {
@@ -31,5 +31,3 @@ class NodeSqliteDialect implements Dialect {
     return new SqliteQueryCompiler();
   }
 }
-
-export default NodeSqliteDialect;
