@@ -19,8 +19,8 @@
   },
   "exports": {
     "./pg": {
-      "types": "./dist/pg-codegen.d.ts",
-      "import": "./dist/pg-codegen.js"
+      "types": "./dist/pg/index.d.ts",
+      "import": "./dist/pg/index.js"
     },
     "./sqlite": {
       "types": "./dist/sqlite/index.d.ts",
