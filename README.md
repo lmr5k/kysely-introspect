@@ -17,7 +17,9 @@ A small, programmatic codegen library. No CLI, no env-var magic, you import a fu
   - On Node **22–23**, run your script with `--experimental-sqlite`
   - On Node **24+**, `node:sqlite` is stable and no flag is needed
 - `kysely >= 0.27` as a peer dep
-- For PostgreSQL: `pg >=8.00.0` as a peer dep
+- For PostgreSQL: one of the following drivers as a peer dep (install only the one you use):
+  - `pg >=8.00.0`, or
+  - `postgres >=3.4.9` (postgres.js) together with `kysely-postgres-js >=3.0.0`
 
 ## Installation
 
@@ -25,7 +27,10 @@ A small, programmatic codegen library. No CLI, no env-var magic, you import a fu
 npm install kysforge
 # peer deps
 npm install kysely
-npm install pg   # only if you use the PG codegen
+
+# PostgreSQL — pick ONE driver:
+npm install pg                            # node-postgres, or
+npm install postgres kysely-postgres-js   # postgres.js
 ```
 
 ---
@@ -43,6 +48,10 @@ const result = await pgCodegen({
     user: "dev",
     password: "password",
   },
+
+  // Optional: which driver to use ("pg" or "postgres"). When omitted, the
+  // driver is auto-detected at runtime ("pg" preferred, then "postgres").
+  driver: "pg",
 
   // Optional: schemas to introspect. Defaults to ["public"].
   schemas: ["public", "auth"],
@@ -79,6 +88,15 @@ for (const w of result.warnings) console.warn(w);
 The function returns a `PgCodegenResult` with the counts, the resolved `databasePath` / `enumsPath`, the `schemas` that were introspected, and a `warnings` array (e.g. unknown data types). On failure it throws, wrap the call in `try/catch` if you need custom error handling.
 
 How you load the connection settings is up to you, read a `.env` file in your own script, pull from a secret manager, hard-code in dev, etc. `kysforge` itself does not touch `process.env`.
+
+### Choosing a driver
+
+PostgreSQL codegen works with either `pg` (node-postgres) or `postgres` (postgres.js). These are **optional** peer dependencies — install only the one you use, and `kysforge` imports it lazily at runtime.
+
+- Leave `driver` unset to auto-detect the installed package (`pg` is preferred, then `postgres`).
+- Set `driver: "pg"` or `driver: "postgres"` explicitly to disambiguate when both packages are installed.
+
+Using postgres.js also requires the `kysely-postgres-js` dialect package. If the configured (or detected) driver isn't installed, `pgCodegen` throws with an install hint.
 
 ### Generated output (example)
 
@@ -173,4 +191,6 @@ Anything else (e.g. `BOOLEAN`, `DATETIME`, `JSONB`, custom names) is recorded in
 
 - [Kysely documentation](https://kysely.dev/)
 - [`pg` driver](https://github.com/brianc/node-postgres)
+- [`postgres` (postgres.js) driver](https://github.com/porsager/postgres)
+- [`kysely-postgres-js` dialect](https://github.com/igalklebanov/kysely-postgres-js)
 - [Node `node:sqlite` docs](https://nodejs.org/api/sqlite.html)
