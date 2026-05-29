@@ -50,11 +50,27 @@
     "@types/pg": "8.20.0",
     "@types/pluralize": "0.0.33",
     "kysely": "0.29.2",
+    "kysely-postgres-js": "3.0.0",
+    "pg": "8.21.0",
+    "postgres": "3.4.9",
     "typescript": "5.8.3"
   },
   "peerDependencies": {
     "kysely": ">=0.27.0",
-    "pg": ">=8.00.0"
+    "kysely-postgres-js": ">=3.0.0",
+    "pg": ">=8.00.0",
+    "postgres": ">=3.4.9"
+  },
+  "peerDependenciesMeta": {
+    "kysely-postgres-js": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    },
+    "postgres": {
+      "optional": true
+    }
   },
   "keywords": [
     "kysely",

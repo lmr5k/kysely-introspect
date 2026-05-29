@@ -2,8 +2,7 @@
 
 import { writeFileSync } from "node:fs";
 import * as nodePath from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
-import { Pool } from "pg";
+import { type Dialect, Kysely } from "kysely";
 import pluralize from "pluralize";
 
 // ---------------------------------------------------------------------------
@@ -22,6 +21,19 @@ export interface KysforgePgConfig {
     user: string;
     password: string;
   };
+
+  /**
+   * Which PostgreSQL driver to use for introspection. Both `"pg"` and
+   * `"postgres"` (postgres.js) are supported, but only as optional peer
+   * dependencies — whichever you pick must be installed.
+   *
+   * When omitted, the driver is auto-detected at runtime: `"pg"` is preferred,
+   * falling back to `"postgres"`. Set this explicitly to disambiguate when both
+   * packages are installed.
+   *
+   * @default auto-detected ("pg" preferred, then "postgres")
+   */
+  driver?: "pg" | "postgres";
 
   /**
    * PostgreSQL schemas to introspect. Defaults to `["public"]`.
@@ -144,19 +156,76 @@ const TYPE_MAPPING: Record<string, string> = {
   _uuid: "string[]",
 };
 
-function createDbConnection(config: KysforgePgConfig): Kysely<any> {
-  return new Kysely<any>({
-    dialect: new PostgresDialect({
+async function canImport(specifier: string): Promise<boolean> {
+  try {
+    await import(specifier);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function resolveDriver(
+  preferred: KysforgePgConfig["driver"],
+): Promise<"pg" | "postgres"> {
+  if (preferred) {
+    if (!(await canImport(preferred))) {
+      throw new Error(
+        `kysforge: driver "${preferred}" is configured but the package is not installed. Run \`npm install ${preferred}\`.`,
+      );
+    }
+    return preferred;
+  }
+
+  if (await canImport("pg")) {
+    return "pg";
+  }
+  if (await canImport("postgres")) {
+    return "postgres";
+  }
+
+  throw new Error(
+    'kysforge: no PostgreSQL driver found. Install either "pg" or "postgres" to run codegen.',
+  );
+}
+
+async function createDialect(config: KysforgePgConfig): Promise<Dialect> {
+  const { connection } = config;
+  const driver = await resolveDriver(config.driver);
+
+  if (driver === "pg") {
+    const { PostgresDialect } = await import("kysely");
+    const { Pool } = await import("pg");
+    return new PostgresDialect({
       pool: new Pool({
-        host: config.connection.host,
-        port: config.connection.port ?? 5432,
-        database: config.connection.database,
-        user: config.connection.user,
-        password: config.connection.password,
+        host: connection.host,
+        port: connection.port ?? 5432,
+        database: connection.database,
+        user: connection.user,
+        password: connection.password,
         max: 1,
       }),
+    });
+  }
+
+  const { PostgresJSDialect } = await import("kysely-postgres-js");
+  const { default: postgres } = await import("postgres");
+  return new PostgresJSDialect({
+    postgres: postgres({
+      host: connection.host,
+      port: connection.port ?? 5432,
+      database: connection.database,
+      user: connection.user,
+      password: connection.password,
+      max: 1,
     }),
   });
+}
+
+async function createDbConnection(
+  config: KysforgePgConfig,
+): Promise<Kysely<any>> {
+  return new Kysely<any>({ dialect: await createDialect(config) });
 }
 
 async function getGeneratedColumns(
@@ -494,7 +563,7 @@ export interface PgCodegenResult {
 export async function pgCodegen(
   config: KysforgePgConfig,
 ): Promise<PgCodegenResult> {
-  const db = createDbConnection(config);
+  const db = await createDbConnection(config);
   const warnings: string[] = [];
 
   try {
