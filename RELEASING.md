@@ -1,15 +1,14 @@
 # Releasing
 
-A git tag triggers GitLab CI, which builds, verifies, and publishes to npm via [trusted publishing](https://docs.npmjs.com/trusted-publishers). No long-lived npm token is stored anywhere; the publish job exchanges a short-lived GitLab OIDC token for an npm publish token at runtime. Provenance is automatic.
+A git tag triggers GitHub Actions, which builds, verifies, and publishes to npm via [trusted publishing](https://docs.npmjs.com/trusted-publishers). No long-lived npm token is stored anywhere; the publish job exchanges a short-lived GitHub OIDC token for an npm publish token at runtime. Provenance is automatic.
 
 ## One-time setup
 
-1. On npmjs.com → `kysforge` package → *Settings → Trusted Publishers → Add → GitLab*:
-   - Organization: `Mr5K`
-   - Project: `kysforge`
-   - Workflow filename: `.gitlab-ci.yml`
-   - Ref pattern (recommended): `refs/tags/v*` — restricts publishes to release tags.
-2. Protect the tag pattern `v*` under GitLab *Settings → Repository → Protected tags* so only maintainers can push release tags.
+On npmjs.com → `kysforge` package → *Settings → Trusted Publisher → GitHub Actions*:
+
+- Organization or user: `lmr5k`
+- Repository: `kysforge`
+- Workflow filename: `ci.yml`
 
 ## Cutting a release
 
@@ -31,15 +30,14 @@ Then push:
 git push --follow-tags
 ```
 
-GitLab CI sees the tag, runs lint + typecheck, builds, and publishes to npm with [provenance](https://docs.npmjs.com/generating-provenance-statements). On success, a GitLab Release entry is created at *Deploy → Releases*.
+GitHub Actions sees the tag, runs lint + typecheck, builds, and publishes to npm with [provenance](https://docs.npmjs.com/generating-provenance-statements). On success, a GitHub release is created for the tag.
 
 ## What CI does on a `v*` tag
 
-| Stage     | Job       | What it does                                                                       |
-| --------- | --------- | ---------------------------------------------------------------------------------- |
-| `verify`  | `verify`  | `npm ci` + `biome check` + `tsc --noEmit` (also runs on every branch / MR push).   |
-| `publish` | `publish` | Verifies tag matches `package.json` version, builds, `npm publish` via OIDC.       |
-| `release` | `release` | Creates a GitLab Release entry pointing at the published npm version.              |
+| Job       | What it does                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------- |
+| `verify`  | `npm ci` + `biome check` + `tsc --noEmit` (also runs on every pull request).                                  |
+| `publish` | Verifies tag matches `package.json` version, builds, `npm publish` via OIDC, creates the GitHub release.      |
 
 ## Notes
 

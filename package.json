@@ -5,11 +5,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://gitlab.com/Mr5K/kysforge.git"
+    "url": "git+https://github.com/lmr5k/kysforge.git"
   },
-  "homepage": "https://gitlab.com/Mr5K/kysforge#readme",
+  "homepage": "https://github.com/lmr5k/kysforge#readme",
   "bugs": {
-    "url": "https://gitlab.com/Mr5K/kysforge/-/issues"
+    "url": "https://github.com/lmr5k/kysforge/issues"
   },
   "author": "Leon Mrosewski",
   "type": "module",
