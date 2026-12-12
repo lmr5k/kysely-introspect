@@ -1,7 +1,7 @@
 /**
  * Replacement for an inferred type. A plain string is used for reading and
  * writing alike, the object form types both directions separately. Nullability,
- * defaults and generated columns are added by kysforge in either case, so the
+ * defaults and generated columns are added by kysely-introspect in either case, so the
  * types must not be a `ColumnType` or `Generated` themselves.
  *
  * Use `"never"` for `insert` or `update` to make a column read-only there.

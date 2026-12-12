@@ -5,7 +5,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
-    "paths": { "kysforge/*": ["../src/*/index.ts"] }
+    "paths": { "kysely-introspect/*": ["../src/*/index.ts"] }
   },
   "include": ["./**/*.ts"],
   "exclude": ["./.tmp"]

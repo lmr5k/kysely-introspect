@@ -44,7 +44,7 @@ export function toEnumEntries(
   });
 }
 
-/** All type names kysforge generates for the given objects. */
+/** All type names kysely-introspect generates for the given objects. */
 export function getDeclaredNames(
   tables: { name: string }[],
   views: { name: string }[],

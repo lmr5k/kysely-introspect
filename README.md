@@ -1,8 +1,10 @@
-# kysforge
+# kysely-introspect
 
 Database introspection + Kysely type generation for **PostgreSQL** and **SQLite**.
 
-A small, programmatic codegen library. No CLI, no env-var magic, you import a function, pass a config object, and get a fully-typed `Database` interface written to disk.
+A small, programmatic codegen library. No CLI, no env-var magic, you import a function, pass your Kysely instance, and get a fully-typed `Database` interface written to disk.
+
+Previously published as `kysforge`, see [Migrating from kysforge](#migrating-from-kysforge).
 
 ## Features
 
@@ -10,26 +12,19 @@ A small, programmatic codegen library. No CLI, no env-var magic, you import a fu
 - **SQLite codegen**: tables, views, generated (STORED/VIRTUAL) columns, configurable overrides
 - **Type overrides**: per column or per database type, with separate types for reading and writing, backed by your own type imports
 - **Programmatic API**: no CLI, no env vars; call from your own script or build step
+- **Any driver**: works with every Kysely dialect for PostgreSQL or SQLite, you bring the instance
 - **Kysely-native output**: emits `ColumnType`, `Generated`, `Selectable`, `Insertable`, `Updateable`
 
 ## Requirements
 
 - Node `>=24`
-- `kysely >= 0.27` as a peer dep, `>= 0.28` for SQLite
-- For PostgreSQL: one of the following drivers as a peer dep (install only the one you use):
-  - `pg >=8.00.0`, or
-  - `postgres >=3.4.9` (postgres.js) together with `kysely-postgres-js >=3.0.0`
+- `kysely >= 0.29` as a peer dep
+- A Kysely dialect for your database and its driver
 
 ## Installation
 
 ```bash
-npm install kysforge
-# peer deps
-npm install kysely
-
-# PostgreSQL — pick ONE driver:
-npm install pg                            # node-postgres, or
-npm install postgres kysely-postgres-js   # postgres.js
+npm install --save-dev kysely-introspect
 ```
 
 ---
@@ -37,20 +32,18 @@ npm install postgres kysely-postgres-js   # postgres.js
 ## PostgreSQL
 
 ```ts
-import { pgCodegen } from "kysforge/pg";
+import { Kysely, PostgresDialect } from "kysely";
+import { pgCodegen } from "kysely-introspect/pg";
+import pg from "pg";
+
+const db = new Kysely<unknown>({
+  dialect: new PostgresDialect({
+    pool: new pg.Pool({ connectionString: process.env.DATABASE_URL }),
+  }),
+});
 
 const result = await pgCodegen({
-  connection: {
-    host: "localhost",
-    port: 5432, // optional, defaults to 5432
-    database: "my_db",
-    user: "dev",
-    password: "password",
-  },
-
-  // Optional: which driver to use ("pg" or "postgres"). When omitted, the
-  // driver is auto-detected at runtime ("pg" preferred, then "postgres").
-  driver: "pg",
+  db,
 
   // Optional: schemas to introspect. Defaults to ["public"].
   schemas: ["public", "auth"],
@@ -81,37 +74,36 @@ const result = await pgCodegen({
 });
 
 // `result` is a PgCodegenResult, log it, print warnings, exit non-zero
-// on unknown types, etc. kysforge itself does not log or call process.exit.
+// on unknown types, etc. kysely-introspect itself does not log or call process.exit.
 console.info(
   `Generated ${result.tables} table(s), ${result.enums} enum(s), ${result.views} view(s)`,
 );
 for (const w of result.warnings) console.warn(w);
+
+await db.destroy();
 ```
 
 The function returns a `PgCodegenResult` with the counts, the resolved `databasePath` / `enumsPath`, the `schemas` that were introspected, and a `warnings` array (e.g. unknown data types). On failure it throws, wrap the call in `try/catch` if you need custom error handling.
 
-How you load the connection settings is up to you, read a `.env` file in your own script, pull from a secret manager, hard-code in dev, etc. `kysforge` itself does not touch `process.env`.
+### The Kysely instance
 
-### Choosing a driver
+Pass any Kysely instance for PostgreSQL, for example with `pg`, postgres.js (through `kysely-postgres-js`) or PGlite. You can reuse the one of your application:
 
-PostgreSQL codegen works with either `pg` (node-postgres) or `postgres` (postgres.js). These are **optional** peer dependencies — install only the one you use, and `kysforge` imports it lazily at runtime.
-
-- Leave `driver` unset to auto-detect the installed package (`pg` is preferred, then `postgres`).
-- Set `driver: "pg"` or `driver: "postgres"` explicitly to disambiguate when both packages are installed.
-
-Using postgres.js also requires the `kysely-postgres-js` dialect package. If the configured (or detected) driver isn't installed, `pgCodegen` throws with an install hint.
+- Plugins such as `CamelCasePlugin` are ignored, the generated names are always those of the database.
+- The instance stays open. Call `db.destroy()` yourself when the script is done.
+- An instance for another database is rejected.
 
 ### Type mapping notes
 
-Types describe what the drivers return, not what would be convenient:
+Types describe what `pg` and postgres.js return, not what would be convenient:
 
-- `int8`, `numeric` and `money` are selected as `string`, because neither driver converts them to a lossy `number`. Writing accepts numbers as well, `int8` also `bigint`.
+- `int8`, `numeric` and `money` are selected as `string`, because neither of them converts to a lossy `number`. Writing accepts numbers as well, `int8` also `bigint`.
 - `json` and `jsonb` are `unknown`.
 - Domains use the mapping of their base type.
 - `GENERATED ALWAYS AS IDENTITY` and generated columns are read-only.
 - `interval`, `point`, `circle` and `numeric[]` are returned differently by `pg` and `postgres`. Like arrays of enums, extension types and domains, they resolve to `unknown` with a warning. Use [type overrides](#type-overrides) to set the type your driver returns.
 
-If you changed how your driver parses a type, for example with `pg.types.setTypeParser`, override that type accordingly.
+Other drivers may parse types differently, PGlite for example returns `int8` as a number and `bytea` as a `Uint8Array`. Override such types, also if you changed a parser yourself, for example with `pg.types.setTypeParser`.
 
 ### Generated output (example)
 
@@ -153,13 +145,21 @@ export interface Database {
 
 ## SQLite
 
-Uses Node's built-in `node:sqlite`, no native dependency required.
+Works with any Kysely instance for SQLite. `kysely-introspect/node-sqlite` contains a dialect for Node's built-in `node:sqlite`, so no native dependency is required. With `better-sqlite3`, use the `SqliteDialect` of Kysely instead.
 
 ```ts
-import { sqliteCodegen } from "kysforge/sqlite";
+import { Kysely } from "kysely";
+import { NodeSqliteDialect } from "kysely-introspect/node-sqlite";
+import { sqliteCodegen } from "kysely-introspect/sqlite";
+
+// Takes the arguments of `DatabaseSync`. Opening the file read-only prevents
+// that a missing one is created.
+const db = new Kysely<unknown>({
+  dialect: new NodeSqliteDialect("./data/app.db", { readOnly: true }),
+});
 
 const result = await sqliteCodegen({
-  databasePath: "./data/app.db", // must exist
+  db,
 
   output: {
     database: "./src/database.generated.ts",
@@ -184,16 +184,18 @@ const result = await sqliteCodegen({
 // and a `warnings` array. Errors are thrown rather than logged.
 console.info(`Generated ${result.tables} table(s) and ${result.views} view(s)`);
 for (const w of result.warnings) console.warn(w);
+
+await db.destroy();
 ```
 
 ### Type mapping notes
 
-SQLite stores values under five storage classes (INTEGER, REAL, TEXT, BLOB, NULL) but accepts arbitrary declared type names. `kysforge` maps only declared types that correspond to a real storage class:
+SQLite stores values under five storage classes (INTEGER, REAL, TEXT, BLOB, NULL) but accepts arbitrary declared type names. `kysely-introspect` maps only declared types that correspond to a real storage class:
 
 - `INTEGER`, `INT`, `BIGINT`, `INT2`, … → `number`
 - `REAL`, `DOUBLE`, `FLOAT`, `NUMERIC`, `DECIMAL` → `number`
 - `TEXT`, `VARCHAR(n)`, `CHAR`, `CLOB` → `string`
-- `BLOB` → `Uint8Array`, as returned by `node:sqlite`
+- `BLOB` → `Uint8Array`, as returned by `node:sqlite` (`better-sqlite3` returns a `Buffer`, which is one)
 
 Anything else (e.g. `BOOLEAN`, `DATETIME`, `JSONB`, custom names) is recorded in the result's `warnings` array and resolves to `unknown`. Use [type overrides](#type-overrides) to plug in the type you actually want, per column or for a declared type as a whole.
 
@@ -240,7 +242,7 @@ A column override wins over a type override, which wins over the built-in mappin
 - A **string** is used for selecting, inserting and updating.
 - **`{ select, insert, update }`** types each of them separately. Use `"never"` for `insert` or `update` to forbid writing.
 
-Give the plain type in both cases. `kysforge` adds `| null`, makes columns with a default optional on insert and makes generated columns and `GENERATED ALWAYS AS IDENTITY` columns read-only. Wrapping a type in `ColumnType` or `Generated` yourself breaks this, because Kysely does not unwrap nested column types. In views only the `select` type is used.
+Give the plain type in both cases. `kysely-introspect` adds `| null`, makes columns with a default optional on insert and makes generated columns and `GENERATED ALWAYS AS IDENTITY` columns read-only. Wrapping a type in `ColumnType` or `Generated` yourself breaks this, because Kysely does not unwrap nested column types. In views only the `select` type is used.
 
 Requiring a `string` for writing JSON is useful with `pg`: it turns a JavaScript array into a PostgreSQL array literal, so a forgotten `JSON.stringify` becomes a compile error. Do **not** do this with postgres.js, which stringifies JSON parameters itself and would store your string as a JSON string.
 
@@ -260,7 +262,7 @@ In **SQLite**, `types` refers to the declared type, regardless of case. `"varcha
 
 ### Imports
 
-`from` is written to the generated file as is, so relative paths are relative to that file. Entries for the same module are merged, also with the imports `kysforge` writes itself. If a name is already taken in the generated file, `kysforge` throws without writing anything; import the type under another name then: `types: ["User as AuthUser"]`.
+`from` is written to the generated file as is, so relative paths are relative to that file. Entries for the same module are merged, also with the imports `kysely-introspect` writes itself. If a name is already taken in the generated file, `kysely-introspect` throws without writing anything; import the type under another name then: `types: ["User as AuthUser"]`.
 
 ---
 
@@ -273,6 +275,16 @@ Tables and views become PascalCase interfaces (`user_roles` → `UserRolesTable`
 - Schemas are not part of the generated names. Tables, views or types of the same name in several schemas collide. If two type names are the same, the result contains a warning.
 - PostgreSQL partitions are generated as tables of their own, materialized views are not generated.
 - SQLite virtual tables bring along their internal tables, for example `docs_data` and `docs_idx` with FTS5.
+
+---
+
+## Migrating from kysforge
+
+- Replace the package: `npm uninstall kysforge && npm install --save-dev kysely-introspect`.
+- PostgreSQL: pass `db` instead of `connection` and `driver`.
+- SQLite: pass `db` instead of `databasePath`. `NodeSqliteDialect` moved from `kysforge/sqlite` to `kysely-introspect/node-sqlite`.
+- Close the instance yourself with `db.destroy()`.
+- `KysforgePgConfig` and `KysforgeSqliteConfig` are now `PgCodegenConfig` and `SqliteCodegenConfig`.
 
 ---
 
