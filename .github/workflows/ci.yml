@@ -4,7 +4,7 @@ on:
   pull_request:
   workflow_dispatch:
   push:
-    tags: ["v*"]
+    tags: [ "v*" ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -24,6 +24,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run check
+      - run: npm test
 
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -46,7 +47,7 @@ jobs:
             echo "Tag version ($VERSION) does not match package.json version ($MANIFEST_VERSION)."
             exit 1
           fi
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build
       - run: npm publish --access public
       - name: Create GitHub release

@@ -1,10 +1,29 @@
 /** biome-ignore-all lint/suspicious/noExplicitAny: Kysely needs any, schema is unknown at codegen time */
 
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import * as nodePath from "node:path";
 import { Kysely, sql } from "kysely";
 import pluralize from "pluralize";
+import {
+  getDeclaredNames,
+  toPascalCase,
+  toPropertyKey,
+} from "../shared/naming.js";
+import { renderTypeImports, type TypeImport } from "../shared/type-imports.js";
+import {
+  type ColumnTraits,
+  getSelectType,
+  isTimestampColumn,
+  renderTableColumnType,
+  type TypeOverride,
+} from "../shared/type-overrides.js";
+import {
+  findDuplicateNames,
+  findUnmatchedOverrides,
+} from "../shared/warnings.js";
 import { NodeSqliteDialect } from "./node-sqlite-kysely/node-sqlite-dialect.js";
+
+export type { TypeImport, TypeOverride };
 
 // ---------------------------------------------------------------------------
 // Config for introspection + codegen
@@ -30,14 +49,36 @@ export interface KysforgeSqliteConfig {
    */
   views?: boolean;
 
+  /**
+   * Type imports to add to the generated database file, so overrides can refer
+   * to types of your own.
+   *
+   * @example [{ from: "./json.types.js", types: ["Json"] }]
+   */
+  imports?: TypeImport[];
+
+  /**
+   * Replacements for inferred types. `columns` wins over `types`, which wins
+   * over the built-in mapping. Overridden columns do not produce an unknown
+   * data type warning.
+   */
   overrides?: {
     /**
-     * Map of `"table.column"` or `"view.column"` keys to TypeScript type
-     * strings that replace the inferred type in the generated interface.
+     * Map of `"table.column"` or `"view.column"` keys to the type that replaces
+     * the inferred one.
      *
      * @example { "books.type": '"book"' }
      */
-    columns?: Record<string, string>;
+    columns?: Record<string, TypeOverride>;
+
+    /**
+     * Map of declared types to the type used for all their columns, regardless
+     * of case. A size is ignored unless the key has one: `"varchar"` covers
+     * `VARCHAR(36)`, but `"varchar(36)"` wins over it.
+     *
+     * @example { json: { select: "Json", insert: "string", update: "string" } }
+     */
+    types?: Record<string, TypeOverride>;
   };
 }
 
@@ -45,13 +86,11 @@ export interface KysforgeSqliteConfig {
 // Database introspection
 // ---------------------------------------------------------------------------
 
-interface ColumnMetadata {
+interface ColumnMetadata extends ColumnTraits {
   name: string;
   dataType: string;
-  isNullable: boolean;
-  hasDefaultValue: boolean;
-  isGenerated?: boolean;
-  overrideType?: string;
+  columnOverride?: TypeOverride;
+  typeOverride?: TypeOverride;
 }
 
 interface TableMetadata {
@@ -91,24 +130,68 @@ const TYPE_MAPPING: Record<string, string> = {
   nvarchar: "string",
   clob: "string",
 
-  blob: "Buffer",
+  blob: "Uint8Array",
 };
 
-function mapSqliteType(declaredType: string, warnings: string[]): string {
-  const lower = declaredType.toLowerCase().trim();
+function normalizeType(declaredType: string): string {
+  return declaredType.toLowerCase().trim();
+}
 
-  if (TYPE_MAPPING[lower]) return TYPE_MAPPING[lower];
+/** Looks up the type as declared, then without a size like `(255)`. */
+function findByType<T>(
+  entries: Map<string, T>,
+  declaredType: string,
+): T | undefined {
+  const name = normalizeType(declaredType);
+  return (
+    entries.get(name) ??
+    entries.get(name.replace(/\s*\([^)]*\)\s*/g, "").trim())
+  );
+}
 
-  // Strip size/precision suffixes like `VARCHAR(255)` or `DECIMAL(10,2)`
-  const base = lower.replace(/\s*\([^)]*\)\s*/g, "").trim();
-  if (TYPE_MAPPING[base]) return TYPE_MAPPING[base];
+const BUILT_IN_TYPES = new Map(Object.entries(TYPE_MAPPING));
 
-  warnings.push(`Unknown data type "${declaredType}", defaulting to "unknown"`);
+function createTypeOverrides(
+  config: KysforgeSqliteConfig,
+): Map<string, TypeOverride> {
+  const overrides = new Map<string, TypeOverride>();
+  for (const [key, override] of Object.entries(config.overrides?.types ?? {})) {
+    const name = normalizeType(key);
+    if (overrides.has(name)) {
+      throw new Error(
+        `kysforge: overrides.types contains more than one entry for the type "${name}".`,
+      );
+    }
+    overrides.set(name, override);
+  }
+  return overrides;
+}
+
+function resolveInferredType(
+  objectName: string,
+  col: ColumnMetadata,
+  warnings: string[],
+): string {
+  const mapped = findByType(BUILT_IN_TYPES, col.dataType);
+  if (mapped) return mapped;
+  if (isTimestampColumn(col)) return "string";
+
+  if (!col.columnOverride && !col.typeOverride) {
+    warnings.push(
+      col.dataType
+        ? `Unknown data type "${col.dataType}", defaulting to "unknown"`
+        : `Column "${objectName}.${col.name}" has no declared type, defaulting to "unknown"`,
+    );
+  }
   return "unknown";
 }
 
 function createDbConnection(config: KysforgeSqliteConfig): Kysely<any> {
   const resolved = nodePath.resolve(process.cwd(), config.databasePath);
+  // node:sqlite would create the file.
+  if (!existsSync(resolved)) {
+    throw new Error(`kysforge: database file "${resolved}" does not exist.`);
+  }
   return new Kysely<any>({
     dialect: new NodeSqliteDialect(resolved),
   });
@@ -127,7 +210,7 @@ interface RawColumnRow {
 async function getColumns(
   db: Kysely<any>,
   objectName: string,
-): Promise<Omit<ColumnMetadata, "overrideType">[]> {
+): Promise<Omit<ColumnMetadata, "columnOverride" | "typeOverride">[]> {
   // `pragma_table_xinfo` is like `pragma_table_info` but also returns
   // hidden/generated columns, with `hidden` indicating:
   //   0 = normal column
@@ -140,18 +223,23 @@ async function getColumns(
     ORDER BY cid
   `.execute(db);
 
+  // Only an INTEGER PRIMARY KEY that aliases the rowid is auto-assigned. Every
+  // other primary key is backed by an index.
+  const primaryKeyIndex = await sql`
+    SELECT 1 FROM pragma_index_list(${objectName}) WHERE origin = 'pk'
+  `.execute(db);
+  const hasRowidAlias = primaryKeyIndex.rows.length === 0;
+
   return result.rows
     .filter((c) => c.hidden !== 1) // hide virtual-table hidden columns
     .map((c) => {
       const isGenerated = c.hidden === 2 || c.hidden === 3;
-      // An INTEGER PRIMARY KEY is auto-assigned a rowid when omitted,
-      // and explicit DEFAULTs are exposed via `dflt_value`.
       const hasDefaultValue =
-        c.dflt_value !== null || (c.pk === 1 && /int/i.test(c.type));
+        c.dflt_value !== null || (c.pk === 1 && hasRowidAlias);
 
       return {
         name: c.name,
-        dataType: c.type || "blob",
+        dataType: c.type,
         isNullable: c.notnull === 0 && c.pk === 0,
         hasDefaultValue,
         isGenerated,
@@ -181,29 +269,25 @@ async function introspectDatabase(
     .filter((r) => r.type === "view")
     .map((r) => r.name);
 
+  const typeOverrides = createTypeOverrides(config);
+  const getColumnMetadata = async (
+    objectName: string,
+  ): Promise<ColumnMetadata[]> =>
+    (await getColumns(db, objectName)).map((col) => ({
+      ...col,
+      columnOverride: config.overrides?.columns?.[`${objectName}.${col.name}`],
+      typeOverride: findByType(typeOverrides, col.dataType),
+    }));
+
   const tables: TableMetadata[] = [];
   for (const name of tableNames) {
-    const cols = await getColumns(db, name);
-    tables.push({
-      name,
-      columns: cols.map((c) => ({
-        ...c,
-        overrideType: config.overrides?.columns?.[`${name}.${c.name}`],
-      })),
-    });
+    tables.push({ name, columns: await getColumnMetadata(name) });
   }
 
   const views: ViewMetadata[] = [];
   if (config.views) {
     for (const name of viewNames) {
-      const cols = await getColumns(db, name);
-      views.push({
-        name,
-        columns: cols.map((c) => ({
-          ...c,
-          overrideType: config.overrides?.columns?.[`${name}.${c.name}`],
-        })),
-      });
+      views.push({ name, columns: await getColumnMetadata(name) });
     }
   }
 
@@ -214,31 +298,20 @@ async function introspectDatabase(
 // Code generation
 // ---------------------------------------------------------------------------
 
-function toPascalCase(str: string): string {
-  return str
-    .split("_")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join("");
-}
-
-function isTimestampColumn(col: ColumnMetadata): boolean {
-  return (
-    col.hasDefaultValue &&
-    (col.name === "created_at" ||
-      col.name === "updated_at" ||
-      col.name === "deleted_at")
-  );
-}
-
 function generateDatabaseFile(
   tables: TableMetadata[],
+  config: KysforgeSqliteConfig,
   warnings: string[],
   views: ViewMetadata[] = [],
 ): string {
   let out = `// Auto-generated by kysforge. Do not edit manually.\n`;
   out += `// Generated at: ${new Date().toISOString()}\n\n`;
 
-  out += `import type { ColumnType, Generated, Insertable, Selectable, Updateable } from "kysely";\n`;
+  out += renderTypeImports(
+    [],
+    config.imports ?? [],
+    getDeclaredNames(tables, views),
+  );
 
   out += `\n// ====================================\n`;
   out += `// Table Interfaces\n`;
@@ -250,24 +323,10 @@ function generateDatabaseFile(
 
     out += `export interface ${ifaceName} {\n`;
     for (const col of table.columns) {
-      const tsType = mapSqliteType(col.dataType, warnings);
-      const selectType = col.overrideType ?? tsType;
-      const nullable = col.isNullable ? " | null" : "";
-      const isTs = isTimestampColumn(col);
+      const tsType = resolveInferredType(table.name, col, warnings);
+      out += `  ${toPropertyKey(col.name)}: ${renderTableColumnType(col, tsType)};`;
 
-      if (isTs && col.name === "created_at") {
-        out += `  ${col.name}: ColumnType<string${nullable}, string | undefined, never>;`;
-      } else if (isTs) {
-        out += `  ${col.name}: ColumnType<string${nullable}, string | undefined, string${nullable}>;`;
-      } else if (col.isGenerated) {
-        out += `  ${col.name}: ColumnType<${selectType}${nullable}, never, never>;`;
-      } else if (col.hasDefaultValue) {
-        out += `  ${col.name}: Generated<${selectType}${nullable}>;`;
-      } else {
-        out += `  ${col.name}: ${selectType}${nullable};`;
-      }
-
-      if (col.overrideType) {
+      if (col.columnOverride) {
         out += ` // codegen override - original: '${tsType}'`;
       }
       out += "\n";
@@ -291,11 +350,13 @@ function generateDatabaseFile(
 
       out += `export interface ${ifaceName} {\n`;
       for (const col of view.columns) {
-        const tsType = mapSqliteType(col.dataType, warnings);
-        const selectType = col.overrideType ?? tsType;
+        const tsType = resolveInferredType(view.name, col, warnings);
+        const selectType = getSelectType(
+          col.columnOverride ?? col.typeOverride ?? tsType,
+        );
         const nullable = col.isNullable ? " | null" : "";
-        out += `  ${col.name}: ${selectType}${nullable};`;
-        if (col.overrideType) {
+        out += `  ${toPropertyKey(col.name)}: ${selectType}${nullable};`;
+        if (col.columnOverride) {
           out += ` // codegen override - original: '${tsType}'`;
         }
         out += "\n";
@@ -312,10 +373,10 @@ function generateDatabaseFile(
   out += `// ====================================\n\n`;
   out += `export interface Database {\n`;
   for (const table of tables) {
-    out += `  ${table.name}: ${toPascalCase(table.name)}Table;\n`;
+    out += `  ${toPropertyKey(table.name)}: ${toPascalCase(table.name)}Table;\n`;
   }
   for (const view of views) {
-    out += `  ${view.name}: ${toPascalCase(view.name)}View;\n`;
+    out += `  ${toPropertyKey(view.name)}: ${toPascalCase(view.name)}View;\n`;
   }
   out += `}\n`;
 
@@ -342,13 +403,20 @@ export async function sqliteCodegen(
   try {
     const { tables, views } = await introspectDatabase(db, config);
 
+    warnings.push(
+      ...findUnmatchedOverrides(config.overrides?.columns, [
+        ...tables,
+        ...views,
+      ]),
+      ...findDuplicateNames(getDeclaredNames(tables, views)),
+    );
     const databasePath = nodePath.resolve(
       process.cwd(),
       config.output.database,
     );
     writeFileSync(
       databasePath,
-      generateDatabaseFile(tables, warnings, views),
+      generateDatabaseFile(tables, config, warnings, views),
       "utf-8",
     );
 
