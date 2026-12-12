@@ -4,7 +4,11 @@ import { writeFileSync } from "node:fs";
 import * as nodePath from "node:path";
 import { Kysely, sql } from "kysely";
 import pluralize from "pluralize";
-import { getDeclaredNames, toPascalCase } from "../shared/naming.js";
+import {
+  getDeclaredNames,
+  toPascalCase,
+  toPropertyKey,
+} from "../shared/naming.js";
 import { renderTypeImports, type TypeImport } from "../shared/type-imports.js";
 import {
   type ColumnTraits,
@@ -320,7 +324,7 @@ function generateDatabaseFile(
     out += `export interface ${ifaceName} {\n`;
     for (const col of table.columns) {
       const tsType = resolveInferredType(col, warnings);
-      out += `  ${col.name}: ${renderTableColumnType(col, tsType)};`;
+      out += `  ${toPropertyKey(col.name)}: ${renderTableColumnType(col, tsType)};`;
 
       if (col.columnOverride) {
         out += ` // codegen override - original: '${tsType}'`;
@@ -354,7 +358,7 @@ function generateDatabaseFile(
           col.columnOverride ?? col.typeOverride ?? tsType,
         );
         const nullable = col.isNullable ? " | null" : "";
-        out += `  ${col.name}: ${selectType}${nullable};`;
+        out += `  ${toPropertyKey(col.name)}: ${selectType}${nullable};`;
         if (col.columnOverride) {
           out += ` // codegen override - original: '${tsType}'`;
         }
@@ -372,10 +376,10 @@ function generateDatabaseFile(
   out += `// ====================================\n\n`;
   out += `export interface Database {\n`;
   for (const table of tables) {
-    out += `  ${table.name}: ${toPascalCase(table.name)}Table;\n`;
+    out += `  ${toPropertyKey(table.name)}: ${toPascalCase(table.name)}Table;\n`;
   }
   for (const view of views) {
-    out += `  ${view.name}: ${toPascalCase(view.name)}View;\n`;
+    out += `  ${toPropertyKey(view.name)}: ${toPascalCase(view.name)}View;\n`;
   }
   out += `}\n`;
 

@@ -186,3 +186,21 @@ test("imports with clashing names are rejected", async (t) => {
     await assert.rejects(generate(t, ddl, { imports }), /clashes/);
   }
 });
+
+test("unusual names give a valid file", async (t) => {
+  const { dir, generated } = await generate(
+    t,
+    `create table "my-table" ("first-name" text, "order item" int);`,
+  );
+  assert.deepEqual(
+    typeCheck(dir, {
+      "database.generated.ts": generated,
+      "usage.ts": `
+import type { Database, MyTable } from "./database.generated.js";
+export const row: MyTable = { "first-name": "", "order item": 1 };
+export const key: keyof Database = "my-table";
+`,
+    }),
+    [],
+  );
+});

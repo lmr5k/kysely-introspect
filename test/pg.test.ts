@@ -457,3 +457,40 @@ export async function queries(db: Kysely<Database>) {
   });
   assert.deepEqual(errors, []);
 });
+
+test("unusual names give a valid file", options, async (t) => {
+  const { dir, generated } = await generate(
+    t,
+    `create type "order-state" as enum ('happy', 'in progress', '1st', 'a"b', 'x-y', 'x_y', '', '2', 'n/a', 'über');
+     create table "my-table" ("first-name" text, "order item" int, "class" "order-state", "1st" int, "a""b" int);
+     create table "2fa_codes" (id int);
+     create view "my view" as select id from "2fa_codes";`,
+    { views: true },
+  );
+  assert.deepEqual(
+    typeCheck(dir, {
+      "database.generated.ts": generated,
+      "usage.ts": `
+import { type Database, type MyTable, type MyView, OrderState, type _2faCode } from "./database.generated.js";
+
+export const row: MyTable = { "first-name": "", "order item": 1, class: "in progress", "1st": 1, 'a"b': null };
+export const code: _2faCode = { id: 1 };
+export const view: MyView = { id: 1 };
+export const keys: (keyof Database)[] = ["my-table", "2fa_codes", "my view"];
+export const states: Record<string, string> = {
+  happy: OrderState.Happy satisfies "happy",
+  space: OrderState.InProgress satisfies "in progress",
+  digit: OrderState["1st"] satisfies "1st",
+  quote: OrderState.AB satisfies 'a"b',
+  first: OrderState.XY satisfies "x-y",
+  second: OrderState.XY_ satisfies "x_y",
+  empty: OrderState[""] satisfies "",
+  number: OrderState[2] satisfies "2",
+  slash: OrderState.NA satisfies "n/a",
+  umlaut: OrderState.Über satisfies "über",
+};
+`,
+    }),
+    [],
+  );
+});
