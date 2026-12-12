@@ -12,11 +12,9 @@ import {
 import { renderTypeImports, type TypeImport } from "../shared/type-imports.js";
 import {
   type ColumnTraits,
-  composeColumnType,
-  composeTypeOverride,
   getSelectType,
-  ignoredTimestampOverride,
   isTimestampColumn,
+  renderTableColumnType,
   type TypeOverride,
 } from "../shared/type-overrides.js";
 import {
@@ -76,8 +74,7 @@ export interface KysforgeSqliteConfig {
     /**
      * Map of declared types to the type used for all their columns, regardless
      * of case. A size is ignored unless the key has one: `"varchar"` covers
-     * `VARCHAR(36)`, but `"varchar(36)"` wins over it. Columns declared without
-     * a type count as `"blob"`.
+     * `VARCHAR(36)`, but `"varchar(36)"` wins over it.
      *
      * @example { json: { select: "Json", insert: "string", update: "string" } }
      */
@@ -133,7 +130,7 @@ const TYPE_MAPPING: Record<string, string> = {
   nvarchar: "string",
   clob: "string",
 
-  blob: "Buffer",
+  blob: "Uint8Array",
 };
 
 function normalizeType(declaredType: string): string {
@@ -170,13 +167,20 @@ function createTypeOverrides(
   return overrides;
 }
 
-function resolveInferredType(col: ColumnMetadata, warnings: string[]): string {
+function resolveInferredType(
+  objectName: string,
+  col: ColumnMetadata,
+  warnings: string[],
+): string {
   const mapped = findByType(BUILT_IN_TYPES, col.dataType);
   if (mapped) return mapped;
+  if (isTimestampColumn(col)) return "string";
 
   if (!col.columnOverride && !col.typeOverride) {
     warnings.push(
-      `Unknown data type "${col.dataType}", defaulting to "unknown"`,
+      col.dataType
+        ? `Unknown data type "${col.dataType}", defaulting to "unknown"`
+        : `Column "${objectName}.${col.name}" has no declared type, defaulting to "unknown"`,
     );
   }
   return "unknown";
@@ -219,18 +223,23 @@ async function getColumns(
     ORDER BY cid
   `.execute(db);
 
+  // Only an INTEGER PRIMARY KEY that aliases the rowid is auto-assigned. Every
+  // other primary key is backed by an index.
+  const primaryKeyIndex = await sql`
+    SELECT 1 FROM pragma_index_list(${objectName}) WHERE origin = 'pk'
+  `.execute(db);
+  const hasRowidAlias = primaryKeyIndex.rows.length === 0;
+
   return result.rows
     .filter((c) => c.hidden !== 1) // hide virtual-table hidden columns
     .map((c) => {
       const isGenerated = c.hidden === 2 || c.hidden === 3;
-      // An INTEGER PRIMARY KEY is auto-assigned a rowid when omitted,
-      // and explicit DEFAULTs are exposed via `dflt_value`.
       const hasDefaultValue =
-        c.dflt_value !== null || (c.pk === 1 && /int/i.test(c.type));
+        c.dflt_value !== null || (c.pk === 1 && hasRowidAlias);
 
       return {
         name: c.name,
-        dataType: c.type || "blob",
+        dataType: c.type,
         isNullable: c.notnull === 0 && c.pk === 0,
         hasDefaultValue,
         isGenerated,
@@ -289,23 +298,6 @@ async function introspectDatabase(
 // Code generation
 // ---------------------------------------------------------------------------
 
-function renderTableColumnType(col: ColumnMetadata, tsType: string): string {
-  if (typeof col.columnOverride === "object") {
-    return composeColumnType(col.columnOverride, col);
-  }
-  if (!col.columnOverride && col.typeOverride) {
-    return composeTypeOverride(col.typeOverride, col);
-  }
-
-  const nullable = col.isNullable ? " | null" : "";
-  if (isTimestampColumn(col)) {
-    return col.name === "created_at"
-      ? `ColumnType<string${nullable}, string | undefined, never>`
-      : `ColumnType<string${nullable}, string | undefined, string${nullable}>`;
-  }
-  return composeColumnType(col.columnOverride ?? tsType, col);
-}
-
 function generateDatabaseFile(
   tables: TableMetadata[],
   config: KysforgeSqliteConfig,
@@ -331,14 +323,11 @@ function generateDatabaseFile(
 
     out += `export interface ${ifaceName} {\n`;
     for (const col of table.columns) {
-      const tsType = resolveInferredType(col, warnings);
+      const tsType = resolveInferredType(table.name, col, warnings);
       out += `  ${toPropertyKey(col.name)}: ${renderTableColumnType(col, tsType)};`;
 
       if (col.columnOverride) {
         out += ` // codegen override - original: '${tsType}'`;
-        if (typeof col.columnOverride === "string" && isTimestampColumn(col)) {
-          warnings.push(ignoredTimestampOverride(`${table.name}.${col.name}`));
-        }
       }
       out += "\n";
     }
@@ -361,7 +350,7 @@ function generateDatabaseFile(
 
       out += `export interface ${ifaceName} {\n`;
       for (const col of view.columns) {
-        const tsType = resolveInferredType(col, warnings);
+        const tsType = resolveInferredType(view.name, col, warnings);
         const selectType = getSelectType(
           col.columnOverride ?? col.typeOverride ?? tsType,
         );

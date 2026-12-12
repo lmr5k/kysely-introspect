@@ -23,7 +23,7 @@ export function getSelectType(override: TypeOverride): string {
   return typeof override === "string" ? override : override.select;
 }
 
-export function composeColumnType(
+function composeColumnType(
   override: TypeOverride,
   column: ColumnTraits,
 ): string {
@@ -50,19 +50,30 @@ export function composeColumnType(
   return `ColumnType<${selectType}, ${insertType}, ${updateType}>`;
 }
 
-/** Composes a type-wide override, keeping `created_at` immutable. */
-export function composeTypeOverride(
-  override: TypeOverride,
-  column: ColumnTraits & { name: string },
+/**
+ * Composes the type of a table column. `created_at` columns with a default are
+ * immutable unless their column override is in the object form.
+ */
+export function renderTableColumnType(
+  column: ColumnTraits & {
+    name: string;
+    columnOverride?: TypeOverride;
+    typeOverride?: TypeOverride;
+  },
+  inferredType: TypeOverride,
 ): string {
-  if (!isTimestampColumn(column) || column.name !== "created_at") {
-    return composeColumnType(override, column);
+  const { columnOverride, typeOverride } = column;
+  const type = columnOverride ?? typeOverride ?? inferredType;
+  if (
+    typeof columnOverride === "object" ||
+    !isTimestampColumn(column) ||
+    column.name !== "created_at"
+  ) {
+    return composeColumnType(type, column);
   }
-  const split =
-    typeof override === "string"
-      ? { select: override, insert: override }
-      : override;
-  return composeColumnType({ ...split, update: "never" }, column);
+  const { select, insert } =
+    typeof type === "string" ? { select: type, insert: type } : type;
+  return composeColumnType({ select, insert, update: "never" }, column);
 }
 
 export function isTimestampColumn(
@@ -74,8 +85,4 @@ export function isTimestampColumn(
       column.name === "updated_at" ||
       column.name === "deleted_at")
   );
-}
-
-export function ignoredTimestampOverride(key: string): string {
-  return `Override for "${key}" has no effect - timestamp columns with a default only accept the { select, insert, update } form`;
 }

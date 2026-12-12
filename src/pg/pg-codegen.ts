@@ -13,11 +13,9 @@ import {
 import { renderTypeImports, type TypeImport } from "../shared/type-imports.js";
 import {
   type ColumnTraits,
-  composeColumnType,
-  composeTypeOverride,
   getSelectType,
-  ignoredTimestampOverride,
   isTimestampColumn,
+  renderTableColumnType,
   type TypeOverride,
 } from "../shared/type-overrides.js";
 
@@ -137,6 +135,8 @@ export interface KysforgePgConfig {
 interface ColumnMetadata extends ColumnTraits {
   name: string;
   dataType: string;
+  /** For a domain the type it is based on, otherwise the same as `dataType`. */
+  baseType: string;
   columnOverride?: TypeOverride;
   typeOverride?: TypeOverride;
 }
@@ -156,29 +156,45 @@ interface EnumType {
   values: string[];
 }
 
-const TYPE_MAPPING: Record<string, string> = {
+const INT8 = "string | number | bigint";
+
+/**
+ * Types as returned by both `pg` and `postgres`, by `pg_type.typname`. Types
+ * the drivers return differently (`interval`, `point`, `circle`, `numeric[]`)
+ * are left out on purpose.
+ */
+const TYPE_MAPPING: Record<string, TypeOverride> = {
   int2: "number",
   int4: "number",
-  int8: "number",
-  integer: "number",
-  smallint: "number",
-  bigint: "number",
-  decimal: "number",
-  numeric: "number",
-  real: "number",
-  "double precision": "number",
+  int8: { select: "string", insert: INT8, update: INT8 },
   float4: "number",
   float8: "number",
-  money: "number",
+  numeric: {
+    select: "string",
+    insert: "string | number",
+    update: "string | number",
+  },
+  money: {
+    select: "string",
+    insert: "string | number",
+    update: "string | number",
+  },
+  oid: "number",
 
-  varchar: "string",
   char: "string",
+  bpchar: "string",
+  varchar: "string",
   text: "string",
   citext: "string",
+  name: "string",
   uuid: "string",
+  xml: "string",
+  bit: "string",
+  varbit: "string",
+  tsvector: "string",
+  tsquery: "string",
 
   bool: "boolean",
-  boolean: "boolean",
 
   json: "unknown",
   jsonb: "unknown",
@@ -186,20 +202,61 @@ const TYPE_MAPPING: Record<string, string> = {
   date: "Date",
   timestamp: "Date",
   timestamptz: "Date",
-  "timestamp with time zone": "Date",
-  "timestamp without time zone": "Date",
   time: "string",
   timetz: "string",
-  interval: "string",
 
   bytea: "Buffer",
 
+  inet: "string",
+  cidr: "string",
+  macaddr: "string",
+  macaddr8: "string",
+
+  box: "string",
+  line: "string",
+  lseg: "string",
+  path: "string",
+  polygon: "string",
+
+  int4range: "string",
+  int8range: "string",
+  numrange: "string",
+  daterange: "string",
+  tsrange: "string",
+  tstzrange: "string",
+
   _int2: "number[]",
   _int4: "number[]",
-  _int8: "number[]",
-  _text: "string[]",
+  _int8: {
+    select: "string[]",
+    insert: "(string | number)[]",
+    update: "(string | number)[]",
+  },
+  _float4: "number[]",
+  _float8: "number[]",
+  _money: {
+    select: "string[]",
+    insert: "(string | number)[]",
+    update: "(string | number)[]",
+  },
+  _oid: "number[]",
+  _bpchar: "string[]",
   _varchar: "string[]",
+  _text: "string[]",
   _uuid: "string[]",
+  _bool: "boolean[]",
+  _json: "unknown[]",
+  _jsonb: "unknown[]",
+  _date: "Date[]",
+  _timestamp: "Date[]",
+  _timestamptz: "Date[]",
+  _time: "string[]",
+  _timetz: "string[]",
+  _bytea: "Buffer[]",
+  _inet: "string[]",
+  _cidr: "string[]",
+  _macaddr: "string[]",
+  _numrange: "string[]",
 };
 
 const TYPE_ALIASES: Record<string, string> = {
@@ -435,6 +492,7 @@ async function introspectDatabase(
       return {
         name: col.name,
         dataType: col.dataType,
+        baseType: details?.baseType ?? col.dataType,
         isNullable: col.isNullable,
         hasDefaultValue: col.hasDefaultValue,
         isGenerated: details?.isGenerated ?? false,
@@ -475,6 +533,7 @@ async function introspectDatabase(
         .map((c) => ({
           name: c.column_name,
           dataType: c.data_type,
+          baseType: c.data_type,
           isNullable: c.is_nullable === "YES",
           hasDefaultValue: false,
           isGenerated: false,
@@ -496,21 +555,24 @@ async function introspectDatabase(
 function mapDataType(
   dataType: string,
   enumTypes: EnumType[],
-): string | undefined {
+): TypeOverride | undefined {
   const enumType = enumTypes.find((e) => e.name === dataType);
-  if (enumType) {
-    return toPascalCase(enumType.name);
-  }
-  return TYPE_MAPPING[dataType.toLowerCase()];
+  return enumType ? toPascalCase(enumType.name) : TYPE_MAPPING[dataType];
 }
 
 function resolveInferredType(
   col: ColumnMetadata,
   enumTypes: EnumType[],
   warnings: string[],
-): string {
-  const mapped = mapDataType(col.dataType, enumTypes);
-  if (mapped) return mapped;
+): TypeOverride {
+  const mapped =
+    mapDataType(col.dataType, enumTypes) ??
+    mapDataType(col.baseType, enumTypes);
+  if (mapped) {
+    return mapped === "Date" && isTimestampColumn(col)
+      ? { select: "Date", insert: "string | Date", update: "string | Date" }
+      : mapped;
+  }
 
   if (!col.columnOverride && !col.typeOverride) {
     warnings.push(
@@ -518,26 +580,6 @@ function resolveInferredType(
     );
   }
   return "unknown";
-}
-
-function renderTableColumnType(col: ColumnMetadata, tsType: string): string {
-  if (typeof col.columnOverride === "object") {
-    return composeColumnType(col.columnOverride, col);
-  }
-  if (!col.columnOverride && col.typeOverride) {
-    return composeTypeOverride(col.typeOverride, col);
-  }
-
-  const nullable = col.isNullable ? " | null" : "";
-  if (isTimestampColumn(col)) {
-    return col.name === "created_at"
-      ? `ColumnType<Date${nullable}, string | Date | undefined, never>`
-      : `ColumnType<Date${nullable}, string | Date | undefined, string | Date${nullable}>`;
-  }
-  return composeColumnType(col.columnOverride ?? tsType, {
-    ...col,
-    identity: undefined,
-  });
 }
 
 function generateEnumFile(enums: EnumType[]): string {
@@ -619,10 +661,7 @@ function generateDatabaseFile(
       out += `  ${toPropertyKey(col.name)}: ${renderTableColumnType(col, tsType)};`;
 
       if (col.columnOverride) {
-        out += ` // codegen override - original: '${tsType}'`;
-        if (typeof col.columnOverride === "string" && isTimestampColumn(col)) {
-          warnings.push(ignoredTimestampOverride(`${table.name}.${col.name}`));
-        }
+        out += ` // codegen override - original: '${getSelectType(tsType)}'`;
       }
       out += "\n";
     }
@@ -652,7 +691,7 @@ function generateDatabaseFile(
         const nullable = col.isNullable ? " | null" : "";
         out += `  ${toPropertyKey(col.name)}: ${selectType}${nullable};`;
         if (col.columnOverride) {
-          out += ` // codegen override - original: '${tsType}'`;
+          out += ` // codegen override - original: '${getSelectType(tsType)}'`;
         }
         out += "\n";
       }

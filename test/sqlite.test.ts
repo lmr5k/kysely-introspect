@@ -232,3 +232,68 @@ test("a missing database file is an error", async (t) => {
   assert.equal(existsSync(databasePath), false);
   assert.equal(existsSync(database), false);
 });
+
+test("columns without a declared type", async (t) => {
+  const { generated, result } = await generate(
+    t,
+    `create table docs (id integer primary key, body blob not null, anything);
+     create view counts as select body, count(*) as n from docs group by body;`,
+    { views: true },
+  );
+  assert.equal(columnType(generated, "DocsTable", "body"), "Uint8Array");
+  assert.equal(
+    columnType(generated, "DocsTable", "anything"),
+    "unknown | null",
+  );
+  assert.equal(columnType(generated, "CountsView", "n"), "unknown | null");
+  assert.deepEqual(result.warnings, [
+    'Column "docs.anything" has no declared type, defaulting to "unknown"',
+    'Column "counts.n" has no declared type, defaulting to "unknown"',
+  ]);
+});
+
+test("only rowid aliases are auto-assigned", async (t) => {
+  const { generated } = await generate(
+    t,
+    `create table alias (id INTEGER PRIMARY KEY);
+     create table table_constraint (id integer, primary key (id));
+     create table int_key (id int primary key);
+     create table composite (id integer, other integer, primary key (id, other));
+     create table no_rowid (id integer primary key) without rowid;
+     create table defaulted (id int primary key default 1);`,
+  );
+  const type = (name: string) => columnType(generated, `${name}Table`, "id");
+  assert.equal(type("Alias"), "Generated<number>");
+  assert.equal(type("TableConstraint"), "Generated<number>");
+  assert.equal(type("IntKey"), "number");
+  assert.equal(type("Composite"), "number");
+  assert.equal(type("NoRowid"), "number");
+  assert.equal(type("Defaulted"), "Generated<number>");
+});
+
+test("timestamp columns with a default", async (t) => {
+  const { generated, result } = await generate(
+    t,
+    `create table a (created_at datetime not null default current_timestamp, updated_at text default current_timestamp);
+     create table b (created_at integer not null default 0, updated_at integer not null default 0);
+     create table c (created_at text not null default current_timestamp);`,
+    { overrides: { columns: { "c.created_at": "IsoDate" } } },
+  );
+  const type = (table: string, column: string) =>
+    columnType(generated, `${table}Table`, column);
+  assert.equal(
+    type("A", "created_at"),
+    "ColumnType<string, string | undefined, never>",
+  );
+  assert.equal(type("A", "updated_at"), "Generated<string | null>");
+  assert.equal(
+    type("B", "created_at"),
+    "ColumnType<number, number | undefined, never>",
+  );
+  assert.equal(type("B", "updated_at"), "Generated<number>");
+  assert.equal(
+    type("C", "created_at"),
+    "ColumnType<IsoDate, IsoDate | undefined, never>",
+  );
+  assert.deepEqual(result.warnings, []);
+});

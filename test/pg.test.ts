@@ -1,9 +1,14 @@
+/** biome-ignore-all lint/suspicious/noExplicitAny: the schema differs per test */
+
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { type TestContext, test } from "node:test";
+import { Kysely, PostgresDialect } from "kysely";
+import { PostgresJSDialect } from "kysely-postgres-js";
 import { type KysforgePgConfig, pgCodegen } from "kysforge/pg";
 import pg from "pg";
+import postgres from "postgres";
 import { columnType, createTempDir, typeCheck } from "./helpers.ts";
 
 const DATABASE_URL = process.env.KYSFORGE_TEST_DATABASE_URL;
@@ -50,7 +55,12 @@ async function generate(
     output: { database: path.join(dir, "database.generated.ts") },
     ...config,
   });
-  return { dir, result, generated: readFileSync(result.databasePath, "utf8") };
+  return {
+    dir,
+    schema,
+    result,
+    generated: readFileSync(result.databasePath, "utf8"),
+  };
 }
 
 test("output without overrides and imports", options, async (t) => {
@@ -105,7 +115,7 @@ export interface PeopleTable {
   kind: "a" | "b"; // codegen override - original: 'string'
   twice: ColumnType<number | null, never, never>;
   created_at: ColumnType<Date, string | Date | undefined, never>;
-  updated_at: ColumnType<Date | null, string | Date | undefined, string | Date | null>;
+  updated_at: ColumnType<Date | null, string | Date | null | undefined, string | Date | null>;
 }
 
 export type Person = Selectable<PeopleTable>;
@@ -218,6 +228,7 @@ test("arrays, domains, enums and extension types", options, async (t) => {
      create type mood as enum ('happy');
      create domain doc as jsonb;
      create domain special_doc as jsonb;
+     create domain email as text;
      create table things (
        embedding vector(3) not null,
        list jsonb[] not null,
@@ -226,6 +237,7 @@ test("arrays, domains, enums and extension types", options, async (t) => {
        amount numeric not null,
        doc doc not null,
        special_doc special_doc not null,
+       email email not null,
        mood mood not null
      );
      create view things_view as select doc, special_doc from things;`,
@@ -251,6 +263,7 @@ test("arrays, domains, enums and extension types", options, async (t) => {
   assert.equal(type("untouched_list"), "unknown");
   assert.equal(type("doc"), "Json");
   assert.equal(type("special_doc"), "SpecialDoc");
+  assert.equal(type("email"), "string");
   assert.equal(type("mood"), "MyMood");
   assert.equal(columnType(generated, "ThingsViewView", "doc"), "Json | null");
   assert.equal(
@@ -266,7 +279,9 @@ test("timestamp columns with a default", options, async (t) => {
   const { generated, result } = await generate(
     t,
     `create table a (created_at timestamptz not null default now(), updated_at timestamptz default now());
-     create table b (created_at timestamptz not null default now(), updated_at timestamptz not null default now());`,
+     create table b (created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+     create table c (created_at timestamptz not null default now());
+     create table d (created_at bigint not null default 0, updated_at bigint not null default 0);`,
     {
       overrides: {
         types: {
@@ -279,6 +294,7 @@ test("timestamp columns with a default", options, async (t) => {
         columns: {
           "b.created_at": { select: "X", insert: "X", update: "X" },
           "b.updated_at": "string",
+          "c.created_at": "string",
         },
       },
     },
@@ -294,11 +310,22 @@ test("timestamp columns with a default", options, async (t) => {
   assert.equal(columnType(generated, "BTable", "created_at"), "Generated<X>");
   assert.equal(
     columnType(generated, "BTable", "updated_at"),
-    "ColumnType<Date, string | Date | undefined, string | Date>",
+    "Generated<string>",
   );
-  assert.deepEqual(result.warnings, [
-    'Override for "b.updated_at" has no effect - timestamp columns with a default only accept the { select, insert, update } form',
-  ]);
+  assert.equal(
+    columnType(generated, "CTable", "created_at"),
+    "ColumnType<string, string | undefined, never>",
+  );
+  const epoch = "string | number | bigint";
+  assert.equal(
+    columnType(generated, "DTable", "created_at"),
+    `ColumnType<string, ${epoch} | undefined, never>`,
+  );
+  assert.equal(
+    columnType(generated, "DTable", "updated_at"),
+    `ColumnType<string, ${epoch} | undefined, ${epoch}>`,
+  );
+  assert.deepEqual(result.warnings, []);
 });
 
 test("type overrides that cannot apply", options, async (t) => {
@@ -503,4 +530,240 @@ test("colliding type names produce a warning", options, async (t) => {
   assert.deepEqual(result.warnings, [
     'Type name "UserStatus" is generated more than once - the generated file will not compile',
   ]);
+});
+
+test("identity columns", options, async (t) => {
+  const { generated } = await generate(
+    t,
+    `create table a (
+       always int generated always as identity,
+       by_default int generated by default as identity
+     );`,
+  );
+  assert.equal(
+    columnType(generated, "ATable", "always"),
+    "ColumnType<number, never, never>",
+  );
+  assert.equal(
+    columnType(generated, "ATable", "by_default"),
+    "Generated<number>",
+  );
+});
+
+function connectBothDrivers(t: TestContext, schema: string) {
+  const connection = DATABASE_URL ?? "";
+  const drivers = {
+    pg: new Kysely<any>({
+      dialect: new PostgresDialect({
+        pool: new pg.Pool({ connectionString: connection }),
+      }),
+    }),
+    postgres: new Kysely<any>({
+      dialect: new PostgresJSDialect({ postgres: postgres(connection) }),
+    }),
+  };
+  t.after(() => Promise.all(Object.values(drivers).map((db) => db.destroy())));
+  return Object.entries(drivers).map(
+    ([name, db]) => [name, db.withSchema(schema)] as const,
+  );
+}
+
+function matchesType(type: string, value: unknown): boolean {
+  if (type === "unknown") return true;
+  if (type.endsWith("[]")) {
+    return (
+      Array.isArray(value) &&
+      value.length > 0 &&
+      value.every((item) => matchesType(type.slice(0, -2), item))
+    );
+  }
+  if (type === "Date") return value instanceof Date;
+  if (type === "Buffer") return Buffer.isBuffer(value);
+  return typeof value === type;
+}
+
+const SAMPLES: Record<string, string> = {
+  int2: "1",
+  int4: "1",
+  int8: "1",
+  float4: "1.5",
+  float8: "1.5",
+  numeric: "1.5",
+  money: "1.5",
+  oid: "1",
+  '"char"': "c",
+  "char(3)": "ab",
+  "varchar(3)": "ab",
+  text: "ab",
+  name: "ab",
+  uuid: "00000000-0000-0000-0000-000000000001",
+  xml: "<a/>",
+  "bit(3)": "101",
+  varbit: "101",
+  tsvector: "a b",
+  tsquery: "a",
+  bool: "t",
+  json: '{"a":1}',
+  jsonb: '{"a":1}',
+  date: "2026-01-02",
+  timestamp: "2026-01-02 03:04",
+  timestamptz: "2026-01-02 03:04Z",
+  time: "03:04",
+  timetz: "03:04+00",
+  bytea: "\\x01",
+  inet: "10.0.0.1",
+  cidr: "10.0.0.0/8",
+  macaddr: "08:00:2b:01:02:03",
+  macaddr8: "08:00:2b:01:02:03:04:05",
+  box: "(1,1),(0,0)",
+  line: "{1,2,3}",
+  lseg: "[(0,0),(1,1)]",
+  path: "[(0,0),(1,1)]",
+  polygon: "((0,0),(1,1))",
+  int4range: "[1,3)",
+  int8range: "[1,3)",
+  numrange: "[1,3)",
+  daterange: "[2026-01-01,2026-01-03)",
+  tsrange: "[2026-01-01,2026-01-03)",
+  tstzrange: "[2026-01-01,2026-01-03)",
+};
+const ARRAY_SAMPLES = [
+  ...["int2", "int4", "int8", "float4", "float8", "money", "oid", "char(3)"],
+  ...["varchar(3)", "text", "uuid", "bool", "json", "jsonb", "date"],
+  ...["timestamp", "timestamptz", "time", "timetz", "bytea", "inet", "cidr"],
+  ...["macaddr", "numrange"],
+];
+
+test("select types match what both drivers return", options, async (t) => {
+  const columns = [
+    ...Object.entries(SAMPLES).map(([type, value]) => ({
+      type,
+      value: `'${value}'::${type}`,
+    })),
+    ...ARRAY_SAMPLES.map((type) => ({
+      type: `${type}[]`,
+      value: `array['${SAMPLES[type]}'::${type}]`,
+    })),
+  ].map((column, i) => ({ ...column, name: `c${i}` }));
+  const { generated, result, schema } = await generate(
+    t,
+    `create table samples (${columns.map((c) => `${c.name} ${c.type} not null`)});
+     insert into samples values (${columns.map((c) => c.value)});`,
+  );
+  assert.deepEqual(result.warnings, []);
+
+  for (const [driver, db] of connectBothDrivers(t, schema)) {
+    const row = await db
+      .selectFrom("samples")
+      .selectAll()
+      .executeTakeFirstOrThrow();
+    for (const { name, type } of columns) {
+      const generatedType = columnType(generated, "SamplesTable", name) ?? "";
+      const selectType = generatedType.replace(/^ColumnType<([^,]+),.*$/, "$1");
+      assert.ok(
+        matchesType(selectType, row[name]),
+        `${driver} returns ${JSON.stringify(row[name])} for ${type}, generated as ${selectType}`,
+      );
+    }
+  }
+});
+
+test("types that depend on the driver are unknown", options, async (t) => {
+  const { generated, result, schema } = await generate(
+    t,
+    `create table samples (a interval not null, b point not null, c circle not null, d numeric[] not null);
+     insert into samples values ('1 day', '(1,2)', '<(1,2),3>', '{1.5}');`,
+  );
+  const rows = [];
+  for (const [, db] of connectBothDrivers(t, schema)) {
+    rows.push(await db.selectFrom("samples").selectAll().executeTakeFirst());
+  }
+  for (const column of ["a", "b", "c", "d"]) {
+    assert.equal(columnType(generated, "SamplesTable", column), "unknown");
+    assert.notDeepEqual(rows[0]?.[column], rows[1]?.[column]);
+  }
+  assert.equal(result.warnings.length, 4);
+});
+
+test("both drivers accept the generated insert types", options, async (t) => {
+  const { generated, schema } = await generate(
+    t,
+    `create table numbers (big int8 not null, amount numeric not null, price money not null, list int8[] not null, prices money[] not null, updated_at timestamptz not null default now());`,
+  );
+  const type = (column: string) =>
+    columnType(generated, "NumbersTable", column);
+  const big = "string | number | bigint";
+  const amount = "string | number";
+  assert.equal(type("big"), `ColumnType<string, ${big}, ${big}>`);
+  assert.equal(type("amount"), `ColumnType<string, ${amount}, ${amount}>`);
+  assert.equal(type("price"), `ColumnType<string, ${amount}, ${amount}>`);
+  assert.equal(
+    type("list"),
+    `ColumnType<string[], (${amount})[], (${amount})[]>`,
+  );
+  assert.equal(
+    type("prices"),
+    `ColumnType<string[], (${amount})[], (${amount})[]>`,
+  );
+
+  for (const [, db] of connectBothDrivers(t, schema)) {
+    await db.deleteFrom("numbers").execute();
+    await db
+      .insertInto("numbers")
+      .values([
+        {
+          big: "9007199254740993",
+          amount: "1.5",
+          price: "1.5",
+          list: ["1"],
+          prices: ["1.5"],
+          updated_at: "2026-01-02T03:04:00Z",
+        },
+        {
+          big: 2,
+          amount: 2.5,
+          price: 2.5,
+          list: [2],
+          prices: [2.5],
+          updated_at: new Date(),
+        },
+        {
+          big: 9007199254740993n,
+          amount: 3,
+          price: 3,
+          list: ["9007199254740993"],
+          prices: [3],
+          updated_at: new Date(),
+        },
+      ])
+      .execute();
+    const rows = await db
+      .selectFrom("numbers")
+      .select(["big", "amount", "price", "list", "prices"])
+      .orderBy("amount")
+      .execute();
+    assert.deepEqual(rows, [
+      {
+        big: "9007199254740993",
+        amount: "1.5",
+        price: "$1.50",
+        list: ["1"],
+        prices: ["$1.50"],
+      },
+      {
+        big: "2",
+        amount: "2.5",
+        price: "$2.50",
+        list: ["2"],
+        prices: ["$2.50"],
+      },
+      {
+        big: "9007199254740993",
+        amount: "3",
+        price: "$3.00",
+        list: ["9007199254740993"],
+        prices: ["$3.00"],
+      },
+    ]);
+  }
 });

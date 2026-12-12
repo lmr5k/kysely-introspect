@@ -77,7 +77,7 @@ const result = await pgCodegen({
       "movies.type": '"movie"',
     },
     types: {
-      numeric: "string",
+      vector: "string",
     },
   },
 });
@@ -102,6 +102,18 @@ PostgreSQL codegen works with either `pg` (node-postgres) or `postgres` (postgre
 - Set `driver: "pg"` or `driver: "postgres"` explicitly to disambiguate when both packages are installed.
 
 Using postgres.js also requires the `kysely-postgres-js` dialect package. If the configured (or detected) driver isn't installed, `pgCodegen` throws with an install hint.
+
+### Type mapping notes
+
+Types describe what the drivers return, not what would be convenient:
+
+- `int8`, `numeric` and `money` are selected as `string`, because neither driver converts them to a lossy `number`. Writing accepts numbers as well, `int8` also `bigint`.
+- `json` and `jsonb` are `unknown`.
+- Domains use the mapping of their base type.
+- `GENERATED ALWAYS AS IDENTITY` and generated columns are read-only.
+- `interval`, `point`, `circle` and `numeric[]` are returned differently by `pg` and `postgres`. Like arrays of enums, extension types and domains, they resolve to `unknown` with a warning. Use [type overrides](#type-overrides) to set the type your driver returns.
+
+If you changed how your driver parses a type, for example with `pg.types.setTypeParser`, override that type accordingly.
 
 ### Generated output (example)
 
@@ -188,11 +200,13 @@ SQLite stores values under five storage classes (INTEGER, REAL, TEXT, BLOB, NULL
 - `INTEGER`, `INT`, `BIGINT`, `INT2`, … → `number`
 - `REAL`, `DOUBLE`, `FLOAT`, `NUMERIC`, `DECIMAL` → `number`
 - `TEXT`, `VARCHAR(n)`, `CHAR`, `CLOB` → `string`
-- `BLOB` → `Buffer`
+- `BLOB` → `Uint8Array`, as returned by `node:sqlite`
 
 Anything else (e.g. `BOOLEAN`, `DATETIME`, `JSONB`, custom names) is recorded in the result's `warnings` array and resolves to `unknown`. Use [type overrides](#type-overrides) to plug in the type you actually want, per column or for a declared type as a whole.
 
-`INTEGER PRIMARY KEY` columns are detected as auto-assigned and emitted as `Generated<number>`. `STORED` and `VIRTUAL` generated columns are emitted as `ColumnType<T, never, never>`.
+Columns without a declared type, such as expressions in views, resolve to `unknown` with a warning too.
+
+`INTEGER PRIMARY KEY` columns that alias the rowid are auto-assigned and emitted as `Generated<number>`. This does not apply to composite keys, `INT PRIMARY KEY` or `WITHOUT ROWID` tables. `STORED` and `VIRTUAL` generated columns are emitted as `ColumnType<T, never, never>`.
 
 ---
 
@@ -245,15 +259,11 @@ In **PostgreSQL**, `types` accepts built-in types under either name (`int8` or `
 - A **domain** uses the override of its base type unless it has one of its own.
 - An **enum** override replaces the type of the columns. The enum itself is still generated.
 
-In **SQLite**, `types` refers to the declared type, regardless of case. `"varchar"` covers `VARCHAR(36)`, an exact `"varchar(36)"` wins over it. Columns declared without a type count as `"blob"`. There are no arrays, domains or enums.
+In **SQLite**, `types` refers to the declared type, regardless of case. `"varchar"` covers `VARCHAR(36)`, an exact `"varchar(36)"` wins over it. There are no arrays, domains or enums.
 
 ### Timestamp columns
 
-`created_at`, `updated_at` and `deleted_at` columns with a default get a fixed type, with `created_at` not being updateable.
-
-- A **type** override replaces their type, `created_at` stays immutable.
-- A **column** override in the object form is used exactly as given.
-- A column override given as a plain string has no effect on them and produces a warning.
+`created_at` columns with a default can be set on insert but not updated. This also holds when their type is overridden, unless a column override in the object form says otherwise. In PostgreSQL, `created_at`, `updated_at` and `deleted_at` columns of a date type with a default also accept strings when writing.
 
 ### Imports
 
