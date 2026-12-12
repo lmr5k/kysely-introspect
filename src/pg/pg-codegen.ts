@@ -4,6 +4,19 @@ import { writeFileSync } from "node:fs";
 import * as nodePath from "node:path";
 import { type Dialect, Kysely } from "kysely";
 import pluralize from "pluralize";
+import { getDeclaredNames, toPascalCase } from "../shared/naming.js";
+import { renderTypeImports, type TypeImport } from "../shared/type-imports.js";
+import {
+  type ColumnTraits,
+  composeColumnType,
+  composeTypeOverride,
+  getSelectType,
+  ignoredTimestampOverride,
+  isTimestampColumn,
+  type TypeOverride,
+} from "../shared/type-overrides.js";
+
+export type { TypeImport, TypeOverride };
 
 // ---------------------------------------------------------------------------
 // Config for introspection + codegen
@@ -71,14 +84,38 @@ export interface KysforgePgConfig {
    */
   views?: boolean;
 
+  /**
+   * Type imports to add to the generated database file, so overrides can refer
+   * to types of your own.
+   *
+   * @example [{ from: "./json.types.js", types: ["Json"] }]
+   */
+  imports?: TypeImport[];
+
+  /**
+   * Replacements for inferred types. `columns` wins over `types`, which wins
+   * over the built-in mapping. Overridden columns do not produce an unknown
+   * data type warning.
+   */
   overrides?: {
     /**
-     * Map of `"table.column"` or `"view.column"` keys to TypeScript type
-     * strings that replace the inferred type in the generated interface.
+     * Map of `"table.column"` or `"view.column"` keys to the type that replaces
+     * the inferred one.
      *
      * @example { "books.type": '"book"' }
      */
-    columns?: Record<string, string>;
+    columns?: Record<string, TypeOverride>;
+
+    /**
+     * Map of PostgreSQL type names to the type used for all their columns.
+     * Accepts built-in types (`"int8"` or `"bigint"`), extension types, enums
+     * and domains. Array types are separate types with their own key
+     * (`"jsonb[]"`). A domain without a key of its own uses the one of its
+     * base type.
+     *
+     * @example { jsonb: { select: "Json", insert: "string", update: "string" } }
+     */
+    types?: Record<string, TypeOverride>;
   };
 }
 
@@ -86,13 +123,11 @@ export interface KysforgePgConfig {
 // Database introspection
 // ---------------------------------------------------------------------------
 
-interface ColumnMetadata {
+interface ColumnMetadata extends ColumnTraits {
   name: string;
   dataType: string;
-  isNullable: boolean;
-  hasDefaultValue: boolean;
-  isGenerated?: boolean;
-  overrideType?: string;
+  columnOverride?: TypeOverride;
+  typeOverride?: TypeOverride;
 }
 
 interface TableMetadata {
@@ -155,6 +190,48 @@ const TYPE_MAPPING: Record<string, string> = {
   _varchar: "string[]",
   _uuid: "string[]",
 };
+
+const TYPE_ALIASES: Record<string, string> = {
+  smallint: "int2",
+  integer: "int4",
+  int: "int4",
+  bigint: "int8",
+  decimal: "numeric",
+  real: "float4",
+  float: "float8",
+  "double precision": "float8",
+  boolean: "bool",
+  "character varying": "varchar",
+  character: "bpchar",
+  char: "bpchar",
+  "bit varying": "varbit",
+  "time without time zone": "time",
+  "time with time zone": "timetz",
+  "timestamp without time zone": "timestamp",
+  "timestamp with time zone": "timestamptz",
+};
+
+function toCatalogTypeName(typeName: string): string {
+  const name = typeName.trim();
+  if (name.endsWith("[]")) return `_${toCatalogTypeName(name.slice(0, -2))}`;
+  return TYPE_ALIASES[name.toLowerCase()] ?? name;
+}
+
+function createTypeOverrides(
+  config: KysforgePgConfig,
+): Map<string, TypeOverride> {
+  const overrides = new Map<string, TypeOverride>();
+  for (const [key, override] of Object.entries(config.overrides?.types ?? {})) {
+    const name = toCatalogTypeName(key);
+    if (overrides.has(name)) {
+      throw new Error(
+        `kysforge: overrides.types contains more than one entry for the type "${name}".`,
+      );
+    }
+    overrides.set(name, override);
+  }
+  return overrides;
+}
 
 async function canImport(specifier: string): Promise<boolean> {
   try {
@@ -228,10 +305,17 @@ async function createDbConnection(
   return new Kysely<any>({ dialect: await createDialect(config) });
 }
 
-async function getGeneratedColumns(
+interface ColumnDetails {
+  isGenerated: boolean;
+  identity?: "ALWAYS" | "BY DEFAULT";
+  /** For a domain the type it is based on, otherwise the column's own type. */
+  baseType: string;
+}
+
+async function getColumnDetails(
   db: Kysely<any>,
   schemas: string[],
-): Promise<Map<string, boolean>> {
+): Promise<Map<string, ColumnDetails>> {
   const rows = await db
     .selectFrom("information_schema.columns as c")
     .select([
@@ -239,16 +323,19 @@ async function getGeneratedColumns(
       "c.table_name as table_name",
       "c.column_name as column_name",
       "c.is_generated as is_generated",
+      "c.identity_generation as identity_generation",
+      "c.udt_name as base_type",
     ])
     .where("c.table_schema", "in", schemas)
     .execute();
 
-  const map = new Map<string, boolean>();
+  const map = new Map<string, ColumnDetails>();
   for (const row of rows as any[]) {
-    map.set(
-      `${row.table_schema}.${row.table_name}.${row.column_name}`,
-      row.is_generated === "ALWAYS",
-    );
+    map.set(`${row.table_schema}.${row.table_name}.${row.column_name}`, {
+      isGenerated: row.is_generated === "ALWAYS",
+      identity: row.identity_generation ?? undefined,
+      baseType: row.base_type,
+    });
   }
   return map;
 }
@@ -279,9 +366,24 @@ async function getEnumTypes(
   }));
 }
 
+async function findMissingTypes(
+  db: Kysely<any>,
+  typeNames: string[],
+): Promise<string[]> {
+  if (typeNames.length === 0) return [];
+  const rows = await db
+    .selectFrom("pg_type as t")
+    .select("t.typname as name")
+    .where("t.typname", "in", typeNames)
+    .execute();
+  const existing = new Set((rows as any[]).map((row) => row.name));
+  return typeNames.filter((name) => !existing.has(name));
+}
+
 async function introspectDatabase(
   db: Kysely<any>,
   config: KysforgePgConfig,
+  warnings: string[],
 ): Promise<{
   tables: TableMetadata[];
   enums: EnumType[];
@@ -300,7 +402,13 @@ async function introspectDatabase(
 
   const allTables = await db.introspection.getTables();
   const enumTypes = await getEnumTypes(db, schemas);
-  const generatedMap = await getGeneratedColumns(db, schemas);
+  const columnDetails = await getColumnDetails(db, schemas);
+  const typeOverrides = createTypeOverrides(config);
+  for (const name of await findMissingTypes(db, [...typeOverrides.keys()])) {
+    warnings.push(
+      `Override for type "${name}" has no effect - the database has no such type`,
+    );
+  }
 
   const tables = allTables.filter(
     (table) =>
@@ -309,17 +417,24 @@ async function introspectDatabase(
 
   const tableMetadata: TableMetadata[] = tables.map((table) => ({
     name: table.name,
-    columns: table.columns.map((col) => ({
-      name: col.name,
-      dataType: col.dataType,
-      isNullable: col.isNullable,
-      hasDefaultValue: col.hasDefaultValue,
-      isGenerated:
-        generatedMap.get(
-          `${table.schema ?? "public"}.${table.name}.${col.name}`,
-        ) ?? false,
-      overrideType: config.overrides?.columns?.[`${table.name}.${col.name}`],
-    })),
+    columns: table.columns.map((col) => {
+      const details = columnDetails.get(
+        `${table.schema ?? "public"}.${table.name}.${col.name}`,
+      );
+      return {
+        name: col.name,
+        dataType: col.dataType,
+        isNullable: col.isNullable,
+        hasDefaultValue: col.hasDefaultValue,
+        isGenerated: details?.isGenerated ?? false,
+        identity: details?.identity,
+        columnOverride:
+          config.overrides?.columns?.[`${table.name}.${col.name}`],
+        typeOverride:
+          typeOverrides.get(col.dataType) ??
+          typeOverrides.get(details?.baseType ?? col.dataType),
+      };
+    }),
   }));
 
   let views: ViewMetadata[] = [];
@@ -331,6 +446,7 @@ async function introspectDatabase(
         "c.table_name as table_name",
         "c.column_name as column_name",
         "c.udt_name as data_type",
+        "c.domain_name as domain_name",
         "c.is_nullable as is_nullable",
       ])
       .where("c.table_schema", "in", schemas)
@@ -351,8 +467,10 @@ async function introspectDatabase(
           isNullable: c.is_nullable === "YES",
           hasDefaultValue: false,
           isGenerated: false,
-          overrideType:
+          columnOverride:
             config.overrides?.columns?.[`${view.name}.${c.column_name}`],
+          typeOverride:
+            typeOverrides.get(c.domain_name) ?? typeOverrides.get(c.data_type),
         })),
     }));
   }
@@ -364,13 +482,6 @@ async function introspectDatabase(
 // Code generation
 // ---------------------------------------------------------------------------
 
-function toPascalCase(str: string): string {
-  return str
-    .split("_")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join("");
-}
-
 function toEnumKey(value: string): string {
   return value
     .split(/[-_]/)
@@ -381,29 +492,48 @@ function toEnumKey(value: string): string {
 function mapDataType(
   dataType: string,
   enumTypes: EnumType[],
-  warnings: string[],
-): string {
+): string | undefined {
   const enumType = enumTypes.find((e) => e.name === dataType);
   if (enumType) {
     return toPascalCase(enumType.name);
   }
+  return TYPE_MAPPING[dataType.toLowerCase()];
+}
 
-  const mapped = TYPE_MAPPING[dataType.toLowerCase()];
-  if (mapped) {
-    return mapped;
+function resolveInferredType(
+  col: ColumnMetadata,
+  enumTypes: EnumType[],
+  warnings: string[],
+): string {
+  const mapped = mapDataType(col.dataType, enumTypes);
+  if (mapped) return mapped;
+
+  if (!col.columnOverride && !col.typeOverride) {
+    warnings.push(
+      `Unknown data type "${col.dataType}" - defaulting to "unknown"`,
+    );
   }
-
-  warnings.push(`Unknown data type "${dataType}" - defaulting to "unknown"`);
   return "unknown";
 }
 
-function isTimestampColumn(col: ColumnMetadata): boolean {
-  return (
-    col.hasDefaultValue &&
-    (col.name === "created_at" ||
-      col.name === "updated_at" ||
-      col.name === "deleted_at")
-  );
+function renderTableColumnType(col: ColumnMetadata, tsType: string): string {
+  if (typeof col.columnOverride === "object") {
+    return composeColumnType(col.columnOverride, col);
+  }
+  if (!col.columnOverride && col.typeOverride) {
+    return composeTypeOverride(col.typeOverride, col);
+  }
+
+  const nullable = col.isNullable ? " | null" : "";
+  if (isTimestampColumn(col)) {
+    return col.name === "created_at"
+      ? `ColumnType<Date${nullable}, string | Date | undefined, never>`
+      : `ColumnType<Date${nullable}, string | Date | undefined, string | Date${nullable}>`;
+  }
+  return composeColumnType(col.columnOverride ?? tsType, {
+    ...col,
+    identity: undefined,
+  });
 }
 
 function generateEnumFile(enums: EnumType[]): string {
@@ -426,6 +556,14 @@ function generateEnumFile(enums: EnumType[]): string {
   return out;
 }
 
+function getRelativeImportPath(fromFile: string, toFile: string): string {
+  const fromDir = nodePath.dirname(nodePath.resolve(process.cwd(), fromFile));
+  const relative = nodePath
+    .relative(fromDir, nodePath.resolve(process.cwd(), toFile))
+    .replace(/\.ts$/, ".js");
+  return relative.startsWith(".") ? relative : `./${relative}`;
+}
+
 function generateDatabaseFile(
   tables: TableMetadata[],
   enums: EnumType[],
@@ -433,35 +571,32 @@ function generateDatabaseFile(
   warnings: string[],
   views: ViewMetadata[] = [],
 ): string {
-  const enumsImportPath = config.output.enumsImportPath;
-
   let out = `// Auto-generated by kysforge. Do not edit manually.\n`;
   out += `// Generated at: ${new Date().toISOString()}\n\n`;
 
-  out += `import type { ColumnType, Generated, Insertable, Selectable, Updateable } from "kysely";\n`;
+  const inlineEnums = enums.length > 0 && !config.output.enums;
+  const enumImport: TypeImport[] =
+    enums.length > 0 && config.output.enums
+      ? [
+          {
+            from:
+              config.output.enumsImportPath ??
+              getRelativeImportPath(
+                config.output.database,
+                config.output.enums,
+              ),
+            types: enums.map((e) => toPascalCase(e.name)).sort(),
+          },
+        ]
+      : [];
+  out += renderTypeImports(
+    enumImport,
+    config.imports ?? [],
+    getDeclaredNames(tables, views, inlineEnums ? enums : []),
+  );
 
-  if (enums.length > 0) {
-    const names = enums.map((e) => toPascalCase(e.name)).sort();
-    if (config.output.enums) {
-      // Derive a relative import path if enumsImportPath is not set
-      const importFrom =
-        enumsImportPath ??
-        (() => {
-          const dbDir = nodePath.dirname(
-            nodePath.resolve(process.cwd(), config.output.database),
-          );
-          const enumsAbs = nodePath.resolve(process.cwd(), config.output.enums);
-          let rel = nodePath.relative(dbDir, enumsAbs).replace(/\.ts$/, ".js");
-          if (!rel.startsWith(".")) {
-            rel = `./${rel}`;
-          }
-          return rel;
-        })();
-      out += `\nimport type { ${names.join(", ")} } from "${importFrom}";\n`;
-    } else {
-      // Inline enum types
-      out += `\n${generateEnumFile(enums)}`;
-    }
+  if (inlineEnums) {
+    out += `\n${generateEnumFile(enums)}`;
   }
 
   out += `\n// ====================================\n`;
@@ -474,25 +609,14 @@ function generateDatabaseFile(
 
     out += `export interface ${ifaceName} {\n`;
     for (const col of table.columns) {
-      const tsType = mapDataType(col.dataType, enums, warnings);
-      const selectType = col.overrideType ?? tsType;
-      const nullable = col.isNullable ? " | null" : "";
-      const isTs = isTimestampColumn(col);
+      const tsType = resolveInferredType(col, enums, warnings);
+      out += `  ${col.name}: ${renderTableColumnType(col, tsType)};`;
 
-      if (isTs && col.name === "created_at") {
-        out += `  ${col.name}: ColumnType<Date${nullable}, string | Date | undefined, never>;`;
-      } else if (isTs) {
-        out += `  ${col.name}: ColumnType<Date${nullable}, string | Date | undefined, string | Date${nullable}>;`;
-      } else if (col.isGenerated) {
-        out += `  ${col.name}: ColumnType<${selectType}${nullable}, never, never>;`;
-      } else if (col.hasDefaultValue) {
-        out += `  ${col.name}: Generated<${selectType}${nullable}>;`;
-      } else {
-        out += `  ${col.name}: ${selectType}${nullable};`;
-      }
-
-      if (col.overrideType) {
+      if (col.columnOverride) {
         out += ` // codegen override - original: '${tsType}'`;
+        if (typeof col.columnOverride === "string" && isTimestampColumn(col)) {
+          warnings.push(ignoredTimestampOverride(`${table.name}.${col.name}`));
+        }
       }
       out += "\n";
     }
@@ -515,11 +639,13 @@ function generateDatabaseFile(
 
       out += `export interface ${ifaceName} {\n`;
       for (const col of view.columns) {
-        const tsType = mapDataType(col.dataType, enums, warnings);
-        const selectType = col.overrideType ?? tsType;
+        const tsType = resolveInferredType(col, enums, warnings);
+        const selectType = getSelectType(
+          col.columnOverride ?? col.typeOverride ?? tsType,
+        );
         const nullable = col.isNullable ? " | null" : "";
         out += `  ${col.name}: ${selectType}${nullable};`;
-        if (col.overrideType) {
+        if (col.columnOverride) {
           out += ` // codegen override - original: '${tsType}'`;
         }
         out += "\n";
@@ -568,7 +694,19 @@ export async function pgCodegen(
 
   try {
     const schemas = config.schemas ?? ["public"];
-    const { tables, enums, views } = await introspectDatabase(db, config);
+    const { tables, enums, views } = await introspectDatabase(
+      db,
+      config,
+      warnings,
+    );
+
+    const databaseFile = generateDatabaseFile(
+      tables,
+      enums,
+      config,
+      warnings,
+      views,
+    );
 
     let enumsPath: string | undefined;
     if (config.output.enums) {
@@ -580,11 +718,7 @@ export async function pgCodegen(
       process.cwd(),
       config.output.database,
     );
-    writeFileSync(
-      databasePath,
-      generateDatabaseFile(tables, enums, config, warnings, views),
-      "utf-8",
-    );
+    writeFileSync(databasePath, databaseFile, "utf-8");
 
     return {
       tables: tables.length,

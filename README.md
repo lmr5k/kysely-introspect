@@ -8,6 +8,7 @@ A small, programmatic codegen library. No CLI, no env-var magic, you import a fu
 
 - **PostgreSQL codegen**: tables, views, enums, generated columns, configurable overrides
 - **SQLite codegen**: tables, views, generated (STORED/VIRTUAL) columns, configurable overrides
+- **Type overrides**: per column or per database type, with separate types for reading and writing, backed by your own type imports
 - **Programmatic API**: no CLI, no env vars; call from your own script or build step
 - **Kysely-native output**: emits `ColumnType`, `Generated`, `Selectable`, `Insertable`, `Updateable`
 
@@ -68,11 +69,15 @@ const result = await pgCodegen({
   // Optional: include views as read-only types in the Database interface.
   views: true,
 
-  // Optional: override the inferred TS type for specific columns.
+  // Optional: override the inferred TS type for specific columns or for all
+  // columns of a database type. See "Type overrides".
   overrides: {
     columns: {
       "books.type": '"book"',
       "movies.type": '"movie"',
+    },
+    types: {
+      numeric: "string",
     },
   },
 });
@@ -156,10 +161,14 @@ const result = await sqliteCodegen({
   // Optional: include views as read-only types in the Database interface.
   views: true,
 
-  // Optional: override the inferred TS type for specific columns.
+  // Optional: override the inferred TS type for specific columns or for all
+  // columns of a declared type. See "Type overrides".
   overrides: {
     columns: {
-      "users.metadata": "Record<string, unknown>",
+      "users.role": '"admin" | "member"',
+    },
+    types: {
+      boolean: "0 | 1",
     },
   },
 });
@@ -181,9 +190,85 @@ SQLite stores values under five storage classes (INTEGER, REAL, TEXT, BLOB, NULL
 - `TEXT`, `VARCHAR(n)`, `CHAR`, `CLOB` → `string`
 - `BLOB` → `Buffer`
 
-Anything else (e.g. `BOOLEAN`, `DATETIME`, `JSONB`, custom names) is recorded in the result's `warnings` array and resolves to `unknown`. Use the `overrides` map to plug in the type you actually want for those columns.
+Anything else (e.g. `BOOLEAN`, `DATETIME`, `JSONB`, custom names) is recorded in the result's `warnings` array and resolves to `unknown`. Use [type overrides](#type-overrides) to plug in the type you actually want, per column or for a declared type as a whole.
 
 `INTEGER PRIMARY KEY` columns are detected as auto-assigned and emitted as `Generated<number>`. `STORED` and `VIRTUAL` generated columns are emitted as `ColumnType<T, never, never>`.
+
+---
+
+## Type overrides
+
+Both generators accept the same two options: `overrides` replaces inferred types, `imports` makes your own types available to the generated file.
+
+```ts
+imports: [{ from: "./json.types.js", types: ["Json", "ChatState"] }],
+overrides: {
+  // every column of a database type
+  types: {
+    jsonb: { select: "Json", insert: "string", update: "string" },
+    vector: "string",
+  },
+  // single columns
+  columns: {
+    "runs.state": { select: "ChatState", insert: "string", update: "string" },
+    "books.type": '"book"',
+  },
+},
+```
+
+```ts
+import type { Json, ChatState } from "./json.types.js";
+
+export interface RunsTable {
+  input: ColumnType<Json, string, string>;                                        // jsonb not null
+  output: ColumnType<Json | null, string | null | undefined, string | null>;      // jsonb
+  state: ColumnType<ChatState, string | undefined, string>;                       // jsonb not null default '{}'
+}
+```
+
+A column override wins over a type override, which wins over the built-in mapping. An overridden column no longer produces an unknown data type warning.
+
+### One type or three
+
+- A **string** is used for selecting, inserting and updating.
+- **`{ select, insert, update }`** types each of them separately. Use `"never"` for `insert` or `update` to forbid writing.
+
+Give the plain type in both cases. `kysforge` adds `| null`, makes columns with a default optional on insert and makes generated columns and `GENERATED ALWAYS AS IDENTITY` columns read-only. Wrapping a type in `ColumnType` or `Generated` yourself breaks this, because Kysely does not unwrap nested column types. In views only the `select` type is used.
+
+Requiring a `string` for writing JSON is useful with `pg`: it turns a JavaScript array into a PostgreSQL array literal, so a forgotten `JSON.stringify` becomes a compile error. Do **not** do this with postgres.js, which stringifies JSON parameters itself and would store your string as a JSON string.
+
+### Type names
+
+In **PostgreSQL**, `types` accepts built-in types under either name (`int8` or `bigint`), extension types, enums and domains. A name that does not exist in the database produces a warning.
+
+- **Arrays** are types of their own and need their own key, for example `"jsonb[]": "Json[]"`. An override for the element type does not extend to them, because drivers parse them differently: `pg` returns `numeric` as a string, `numeric[]` as numbers and arrays of enums as an unparsed string.
+- A **domain** uses the override of its base type unless it has one of its own.
+- An **enum** override replaces the type of the columns. The enum itself is still generated.
+
+In **SQLite**, `types` refers to the declared type, regardless of case. `"varchar"` covers `VARCHAR(36)`, an exact `"varchar(36)"` wins over it. Columns declared without a type count as `"blob"`. There are no arrays, domains or enums.
+
+### Timestamp columns
+
+`created_at`, `updated_at` and `deleted_at` columns with a default get a fixed type, with `created_at` not being updateable.
+
+- A **type** override replaces their type, `created_at` stays immutable.
+- A **column** override in the object form is used exactly as given.
+- A column override given as a plain string has no effect on them and produces a warning.
+
+### Imports
+
+`from` is written to the generated file as is, so relative paths are relative to that file. Entries for the same module are merged, also with the imports `kysforge` writes itself. If a name is already taken in the generated file, `kysforge` throws without writing anything; import the type under another name then: `types: ["User as AuthUser"]`.
+
+---
+
+## Development
+
+`npm run check` runs lint and type check, `npm test` builds the package and runs the tests. The PostgreSQL tests are skipped unless `KYSFORGE_TEST_DATABASE_URL` points to a database with the `vector` extension available. Each test works in a schema of its own.
+
+```bash
+docker run -d --rm -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 pgvector/pgvector:0.8.3-pg18-bookworm
+KYSFORGE_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:55432/postgres npm test
+```
 
 ---
 
