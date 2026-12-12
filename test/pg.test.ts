@@ -4,18 +4,16 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { after, type TestContext, test } from "node:test";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { Kysely, PostgresDialect } from "kysely";
 import { PostgresJSDialect } from "kysely-postgres-js";
 import { type KysforgePgConfig, pgCodegen } from "kysforge/pg";
 import pg from "pg";
 import postgres from "postgres";
 import { columnType, createTempDir, typeCheck } from "./helpers.ts";
+import { startPostgres } from "./postgres.ts";
 
-const container = await new PostgreSqlContainer(
-  "pgvector/pgvector:0.8.3-pg18-bookworm",
-).start();
-after(() => container.stop());
+const { connection, stop } = await startPostgres();
+after(stop);
 
 const JSON_OVERRIDE = { select: "Json", insert: "string", update: "string" };
 const JSON_TYPES = `
@@ -30,7 +28,7 @@ async function generate(
   ddl: string,
   config: Partial<KysforgePgConfig> = {},
 ) {
-  const client = new pg.Client(container.getConnectionUri());
+  const client = new pg.Client(connection);
   await client.connect();
 
   const schema = `test_${schemaCount++}`;
@@ -44,13 +42,7 @@ async function generate(
 
   const dir = createTempDir(t);
   const result = await pgCodegen({
-    connection: {
-      host: container.getHost(),
-      port: container.getPort(),
-      database: container.getDatabase(),
-      user: container.getUsername(),
-      password: container.getPassword(),
-    },
+    connection,
     schemas: [schema],
     output: { database: path.join(dir, "database.generated.ts") },
     ...config,
@@ -551,11 +543,10 @@ test("identity columns", async (t) => {
 });
 
 function connectBothDrivers(t: TestContext, schema: string) {
-  const connection = container.getConnectionUri();
   const drivers = {
     pg: new Kysely<any>({
       dialect: new PostgresDialect({
-        pool: new pg.Pool({ connectionString: connection }),
+        pool: new pg.Pool(connection),
       }),
     }),
     postgres: new Kysely<any>({
