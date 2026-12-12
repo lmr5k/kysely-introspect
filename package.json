@@ -29,7 +29,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "src/sqlite/node-sqlite-kysely/LICENSE.md"
   ],
   "scripts": {
     "build": "tsc",
