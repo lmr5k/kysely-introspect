@@ -41,7 +41,9 @@ export function renderTypeImports(
     for (const type of types) {
       const { imported, local } = parseName(type);
       const origin = JSON.stringify([from, imported]);
-      if (origins.get(local) === origin) continue;
+      if (origins.get(local) === origin) {
+        continue;
+      }
       assertFree?.(local, imported);
       origins.set(local, origin);
       specifiers.push(
@@ -50,10 +52,14 @@ export function renderTypeImports(
     }
   };
 
-  for (const entry of [KYSELY_IMPORT, ...builtIn]) add(entry);
+  for (const entry of [KYSELY_IMPORT, ...builtIn]) {
+    add(entry);
+  }
   for (const entry of configured) {
     add(entry, (local, imported) => {
-      if (!origins.has(local) && !declaredNames.includes(local)) return;
+      if (!origins.has(local) && !declaredNames.includes(local)) {
+        return;
+      }
       throw new Error(
         `kysely-introspect: the import of "${local}" from "${entry.from}" clashes with another type of that name in the generated file. Import it under a different name, e.g. "${imported} as Custom${imported}".`,
       );

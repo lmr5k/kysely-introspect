@@ -39,7 +39,7 @@
   "scripts": {
     "build": "tsc",
     "clean": "rm -rf dist",
-    "lint": "biome check .",
+    "lint": "biome check --error-on-warnings .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit && tsc -p test",
     "test": "npm run build && node --test \"test/*.test.ts\"",

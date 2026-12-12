@@ -50,11 +50,13 @@ export class NodeSqliteConnection implements DatabaseConnection, Disposable {
     }
 
     if (useAll) {
+      // biome-ignore lint/nursery/noUnsafeTypeAssertion: Kysely types parameters as unknown and leaves the row type to the caller
       const rows = stmt.all(...(parameters as SQLInputValue[])) as R[];
       return {
         rows,
       };
     } else {
+      // biome-ignore lint/nursery/noUnsafeTypeAssertion: Kysely types parameters as unknown
       const result = stmt.run(...(parameters as SQLInputValue[]));
       return {
         rows: [],

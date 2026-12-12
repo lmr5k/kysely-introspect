@@ -10,7 +10,9 @@ function joinPascalCase(words: string[]): string {
 /** Converts a database name to a type name that is a valid identifier. */
 export function toPascalCase(str: string): string {
   const name = joinPascalCase(str.split("_"));
-  if (IDENTIFIER.test(name)) return name;
+  if (IDENTIFIER.test(name)) {
+    return name;
+  }
   const sanitized = joinPascalCase(str.split(/[^\p{ID_Continue}$]+|_/u));
   return IDENTIFIER.test(sanitized) ? sanitized : `_${sanitized}`;
 }
@@ -26,7 +28,9 @@ function toEnumKey(value: string): string {
   const toKey = (words: string[]) =>
     joinPascalCase(words.map((w) => w.toLowerCase()));
   const key = toKey(value.split(/[-_]/));
-  if (IDENTIFIER.test(key) || INTEGER.test(key)) return key;
+  if (IDENTIFIER.test(key) || INTEGER.test(key)) {
+    return key;
+  }
   const sanitized = toKey(value.split(/[^\p{ID_Continue}$]+|_/u));
   return IDENTIFIER.test(sanitized) ? sanitized : value;
 }
@@ -38,7 +42,9 @@ export function toEnumEntries(
   const used = new Set<string>();
   return values.map((value) => {
     let key = toEnumKey(value);
-    while (used.has(key)) key += "_";
+    while (used.has(key)) {
+      key += "_";
+    }
     used.add(key);
     return [key, value];
   });

@@ -24,8 +24,9 @@ export class NodeSqliteDriver implements Driver, AsyncDisposable {
   }
 
   get connection() {
-    if (typeof this.#connection === "undefined")
+    if (typeof this.#connection === "undefined") {
       throw new Error("Database was not initialized. Run `init` first");
+    }
     return this.#connection;
   }
 

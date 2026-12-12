@@ -19,7 +19,9 @@ async function waitUntilReady(id: string): Promise<void> {
       });
       return;
     } catch (error) {
-      if (Date.now() > deadline) throw error;
+      if (Date.now() > deadline) {
+        throw error;
+      }
       await setTimeout(100);
     }
   }

@@ -263,7 +263,9 @@ const TYPE_ALIASES: Record<string, string> = {
 
 function toCatalogTypeName(typeName: string): string {
   const name = typeName.trim();
-  if (name.endsWith("[]")) return `_${toCatalogTypeName(name.slice(0, -2))}`;
+  if (name.endsWith("[]")) {
+    return `_${toCatalogTypeName(name.slice(0, -2))}`;
+  }
   return TYPE_ALIASES[name.toLowerCase()] ?? name;
 }
 
@@ -308,7 +310,7 @@ async function getColumnDetails(
     .execute();
 
   const map = new Map<string, ColumnDetails>();
-  for (const row of rows as any[]) {
+  for (const row of rows) {
     map.set(`${row.table_schema}.${row.table_name}.${row.column_name}`, {
       isGenerated: row.is_generated === "ALWAYS",
       identity: row.identity_generation ?? undefined,
@@ -333,8 +335,10 @@ async function getEnumTypes(
     .execute();
 
   const enumMap = new Map<string, string[]>();
-  for (const row of result as any[]) {
-    if (!enumMap.has(row.name)) enumMap.set(row.name, []);
+  for (const row of result) {
+    if (!enumMap.has(row.name)) {
+      enumMap.set(row.name, []);
+    }
     enumMap.get(row.name)?.push(row.value);
   }
 
@@ -348,13 +352,15 @@ async function findMissingTypes(
   db: Kysely<any>,
   typeNames: string[],
 ): Promise<string[]> {
-  if (typeNames.length === 0) return [];
+  if (typeNames.length === 0) {
+    return [];
+  }
   const rows = await db
     .selectFrom("pg_type as t")
     .select("t.typname as name")
     .where("t.typname", "in", typeNames)
     .execute();
-  const existing = new Set((rows as any[]).map((row) => row.name));
+  const existing = new Set(rows.map((row) => row.name));
   return typeNames.filter((name) => !existing.has(name));
 }
 
@@ -376,7 +382,7 @@ async function introspectDatabase(
     .where("t.table_type", "=", "VIEW")
     .orderBy("t.table_name")
     .execute();
-  const viewNames = new Set((viewRows as any[]).map((r) => r.name));
+  const viewNames = new Set(viewRows.map((r) => r.name));
 
   const allTables = await db.introspection.getTables();
   const enumTypes = await getEnumTypes(db, schemas);

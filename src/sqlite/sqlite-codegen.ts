@@ -174,8 +174,12 @@ function resolveInferredType(
   warnings: string[],
 ): string {
   const mapped = findByType(BUILT_IN_TYPES, col.dataType);
-  if (mapped) return mapped;
-  if (isTimestampColumn(col)) return "string";
+  if (mapped) {
+    return mapped;
+  }
+  if (isTimestampColumn(col)) {
+    return "string";
+  }
 
   if (!col.columnOverride && !col.typeOverride) {
     warnings.push(
