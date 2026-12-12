@@ -1,15 +1,15 @@
 {
-  "name": "kysforge",
+  "name": "kysely-introspect",
   "version": "0.3.6",
-  "description": "Codegen for Kysely + PostgreSQL/SQLite projects.",
+  "description": "Generate Kysely types from a PostgreSQL or SQLite database.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lmr5k/kysforge.git"
+    "url": "git+https://github.com/lmr5k/kysely-introspect.git"
   },
-  "homepage": "https://github.com/lmr5k/kysforge#readme",
+  "homepage": "https://github.com/lmr5k/kysely-introspect#readme",
   "bugs": {
-    "url": "https://github.com/lmr5k/kysforge/issues"
+    "url": "https://github.com/lmr5k/kysely-introspect/issues"
   },
   "author": "Leon Mrosewski",
   "type": "module",
@@ -25,12 +25,16 @@
     "./sqlite": {
       "types": "./dist/sqlite/index.d.ts",
       "import": "./dist/sqlite/index.js"
+    },
+    "./node-sqlite": {
+      "types": "./dist/node-sqlite/index.d.ts",
+      "import": "./dist/node-sqlite/index.js"
     }
   },
   "files": [
     "dist",
     "README.md",
-    "src/sqlite/node-sqlite-kysely/LICENSE.md"
+    "src/node-sqlite/LICENSE.md"
   ],
   "scripts": {
     "build": "tsc",
@@ -58,21 +62,7 @@
     "typescript": "7.0.2"
   },
   "peerDependencies": {
-    "kysely": ">=0.27.0",
-    "kysely-postgres-js": ">=3.0.0",
-    "pg": ">=8.00.0",
-    "postgres": ">=3.4.9"
-  },
-  "peerDependenciesMeta": {
-    "kysely-postgres-js": {
-      "optional": true
-    },
-    "pg": {
-      "optional": true
-    },
-    "postgres": {
-      "optional": true
-    }
+    "kysely": ">=0.29.0"
   },
   "keywords": [
     "kysely",

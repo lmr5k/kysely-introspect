@@ -4,10 +4,10 @@ A git tag triggers GitHub Actions, which builds, verifies, and publishes to npm 
 
 ## One-time setup
 
-On npmjs.com → `kysforge` package → _Settings → Trusted Publisher → GitHub Actions_:
+On npmjs.com → `kysely-introspect` package → _Settings → Trusted Publisher → GitHub Actions_:
 
 - Organization or user: `lmr5k`
-- Repository: `kysforge`
+- Repository: `kysely-introspect`
 - Workflow filename: `ci.yml`
 
 ## Cutting a release
@@ -44,4 +44,4 @@ GitHub Actions sees the tag, runs lint, typecheck and tests, builds, and publish
 - The publish job re-checks that the tag version matches `package.json`'s version before publishing.
 - `prepublishOnly` rebuilds locally if someone runs `npm publish` by hand, `dist/` can't go stale.
 - To redo a failed release before npm has accepted it, delete the tag (`git tag -d vX.Y.Z` + `git push --delete origin vX.Y.Z`), fix, and re-tag. npm itself will reject republishing an already-published version.
-- To yank a broken version that already shipped, prefer `npm deprecate kysforge@X.Y.Z "Broken, use X.Y.(Z+1)"` over `npm unpublish` (which is only allowed within 72 hours and blocked if anything depends on the version).
+- To yank a broken version that already shipped, prefer `npm deprecate kysely-introspect@X.Y.Z "Broken, use X.Y.(Z+1)"` over `npm unpublish` (which is only allowed within 72 hours and blocked if anything depends on the version).

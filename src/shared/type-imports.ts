@@ -20,7 +20,7 @@ const KYSELY_IMPORT: TypeImport = {
 };
 
 /**
- * Renders the imports kysforge needs itself followed by the configured ones,
+ * Renders the imports kysely-introspect needs itself followed by the configured ones,
  * merged by module and without duplicates. Throws when a configured import
  * takes a name that another import or one of `declaredNames` already uses.
  */
@@ -55,7 +55,7 @@ export function renderTypeImports(
     add(entry, (local, imported) => {
       if (!origins.has(local) && !declaredNames.includes(local)) return;
       throw new Error(
-        `kysforge: the import of "${local}" from "${entry.from}" clashes with another type of that name in the generated file. Import it under a different name, e.g. "${imported} as Custom${imported}".`,
+        `kysely-introspect: the import of "${local}" from "${entry.from}" clashes with another type of that name in the generated file. Import it under a different name, e.g. "${imported} as Custom${imported}".`,
       );
     });
   }
