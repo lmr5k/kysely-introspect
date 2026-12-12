@@ -48,6 +48,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@testcontainers/postgresql": "12.2.2",
     "@types/node": "24.19.5",
     "@types/pg": "8.23.1",
     "@types/pluralize": "0.0.33",

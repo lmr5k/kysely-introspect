@@ -266,12 +266,7 @@ In **SQLite**, `types` refers to the declared type, regardless of case. `"varcha
 
 ## Development
 
-`npm run check` runs lint and type check, `npm test` builds the package and runs the tests. The PostgreSQL tests are skipped unless `KYSFORGE_TEST_DATABASE_URL` points to a database with the `vector` extension available. Each test works in a schema of its own.
-
-```bash
-docker run -d --rm -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 pgvector/pgvector:0.8.3-pg18-bookworm
-KYSFORGE_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:55432/postgres npm test
-```
+`npm run check` runs lint and type check. `npm test` builds the package and runs the tests, which start a PostgreSQL container and therefore need Docker.
 
 ---
 

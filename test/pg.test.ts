@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
-import { type TestContext, test } from "node:test";
+import { after, type TestContext, test } from "node:test";
+import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { Kysely, PostgresDialect } from "kysely";
 import { PostgresJSDialect } from "kysely-postgres-js";
 import { type KysforgePgConfig, pgCodegen } from "kysforge/pg";
@@ -11,10 +12,10 @@ import pg from "pg";
 import postgres from "postgres";
 import { columnType, createTempDir, typeCheck } from "./helpers.ts";
 
-const DATABASE_URL = process.env.KYSFORGE_TEST_DATABASE_URL;
-const options = {
-  skip: DATABASE_URL ? false : "KYSFORGE_TEST_DATABASE_URL is not set",
-};
+const container = await new PostgreSqlContainer(
+  "pgvector/pgvector:0.8.3-pg18-bookworm",
+).start();
+after(() => container.stop());
 
 const JSON_OVERRIDE = { select: "Json", insert: "string", update: "string" };
 const JSON_TYPES = `
@@ -29,11 +30,10 @@ async function generate(
   ddl: string,
   config: Partial<KysforgePgConfig> = {},
 ) {
-  const url = new URL(DATABASE_URL ?? "");
-  const client = new pg.Client({ connectionString: DATABASE_URL });
+  const client = new pg.Client(container.getConnectionUri());
   await client.connect();
 
-  const schema = `kysforge_${process.pid}_${schemaCount++}`;
+  const schema = `test_${schemaCount++}`;
   await client.query(`create schema ${schema}`);
   t.after(async () => {
     await client.query(`drop schema ${schema} cascade`);
@@ -45,11 +45,11 @@ async function generate(
   const dir = createTempDir(t);
   const result = await pgCodegen({
     connection: {
-      host: url.hostname,
-      port: Number(url.port || 5432),
-      database: url.pathname.slice(1),
-      user: decodeURIComponent(url.username),
-      password: decodeURIComponent(url.password),
+      host: container.getHost(),
+      port: container.getPort(),
+      database: container.getDatabase(),
+      user: container.getUsername(),
+      password: container.getPassword(),
     },
     schemas: [schema],
     output: { database: path.join(dir, "database.generated.ts") },
@@ -63,7 +63,7 @@ async function generate(
   };
 }
 
-test("output without overrides and imports", options, async (t) => {
+test("output without overrides and imports", async (t) => {
   const { generated, result } = await generate(
     t,
     `create type mood as enum ('happy', 'very_sad');
@@ -146,7 +146,7 @@ export interface Database {
   assert.deepEqual(result.warnings, []);
 });
 
-test("type overrides compose with the column's traits", options, async (t) => {
+test("type overrides compose with the column's traits", async (t) => {
   const { generated, result } = await generate(
     t,
     `create table docs (
@@ -200,7 +200,7 @@ test("type overrides compose with the column's traits", options, async (t) => {
   assert.deepEqual(result.warnings, []);
 });
 
-test("column over type over built-in mapping", options, async (t) => {
+test("column over type over built-in mapping", async (t) => {
   const { generated } = await generate(
     t,
     `create table runs (state jsonb not null, log jsonb not null, raw json not null, note text);`,
@@ -221,7 +221,7 @@ test("column over type over built-in mapping", options, async (t) => {
   assert.equal(type("note"), "ColumnType<Note | null, never, never>");
 });
 
-test("arrays, domains, enums and extension types", options, async (t) => {
+test("arrays, domains, enums and extension types", async (t) => {
   const { generated, result } = await generate(
     t,
     `create extension if not exists vector schema public;
@@ -275,7 +275,7 @@ test("arrays, domains, enums and extension types", options, async (t) => {
   ]);
 });
 
-test("timestamp columns with a default", options, async (t) => {
+test("timestamp columns with a default", async (t) => {
   const { generated, result } = await generate(
     t,
     `create table a (created_at timestamptz not null default now(), updated_at timestamptz default now());
@@ -328,7 +328,7 @@ test("timestamp columns with a default", options, async (t) => {
   assert.deepEqual(result.warnings, []);
 });
 
-test("type overrides that cannot apply", options, async (t) => {
+test("type overrides that cannot apply", async (t) => {
   const { result } = await generate(t, "create table a (id int);", {
     overrides: { types: { jsnob: "Json", json: "Json" } },
   });
@@ -343,7 +343,7 @@ test("type overrides that cannot apply", options, async (t) => {
   );
 });
 
-test("imports share a module with the enums", options, async (t) => {
+test("imports share a module with the enums", async (t) => {
   const dir = createTempDir(t);
   const { generated } = await generate(
     t,
@@ -366,7 +366,7 @@ test("imports share a module with the enums", options, async (t) => {
   );
 });
 
-test("enums in a separate file", options, async (t) => {
+test("enums in a separate file", async (t) => {
   const dir = createTempDir(t);
   const { generated, result } = await generate(
     t,
@@ -385,7 +385,7 @@ test("enums in a separate file", options, async (t) => {
   assert.equal(result.enumsPath, path.join(dir, "enums.generated.ts"));
 });
 
-test("a clashing import writes no files", options, async (t) => {
+test("a clashing import writes no files", async (t) => {
   const dir = createTempDir(t);
   const database = path.join(dir, "database.generated.ts");
   const enums = path.join(dir, "enums.generated.ts");
@@ -403,7 +403,7 @@ test("a clashing import writes no files", options, async (t) => {
   assert.equal(existsSync(enums), false);
 });
 
-test("generated JSON columns type-check with Kysely", options, async (t) => {
+test("generated JSON columns type-check with Kysely", async (t) => {
   const { dir, generated } = await generate(
     t,
     `create table docs (
@@ -485,7 +485,7 @@ export async function queries(db: Kysely<Database>) {
   assert.deepEqual(errors, []);
 });
 
-test("unusual names give a valid file", options, async (t) => {
+test("unusual names give a valid file", async (t) => {
   const { dir, generated } = await generate(
     t,
     `create type "order-state" as enum ('happy', 'in progress', '1st', 'a"b', 'x-y', 'x_y', '', '2', 'n/a', 'über');
@@ -522,7 +522,7 @@ export const states: Record<string, string> = {
   );
 });
 
-test("colliding type names produce a warning", options, async (t) => {
+test("colliding type names produce a warning", async (t) => {
   const { result } = await generate(
     t,
     `create type user_status as enum ('on'); create table user_statuses (id int);`,
@@ -532,7 +532,7 @@ test("colliding type names produce a warning", options, async (t) => {
   ]);
 });
 
-test("identity columns", options, async (t) => {
+test("identity columns", async (t) => {
   const { generated } = await generate(
     t,
     `create table a (
@@ -551,7 +551,7 @@ test("identity columns", options, async (t) => {
 });
 
 function connectBothDrivers(t: TestContext, schema: string) {
-  const connection = DATABASE_URL ?? "";
+  const connection = container.getConnectionUri();
   const drivers = {
     pg: new Kysely<any>({
       dialect: new PostgresDialect({
@@ -634,7 +634,7 @@ const ARRAY_SAMPLES = [
   ...["macaddr", "numrange"],
 ];
 
-test("select types match what both drivers return", options, async (t) => {
+test("select types match what both drivers return", async (t) => {
   const columns = [
     ...Object.entries(SAMPLES).map(([type, value]) => ({
       type,
@@ -668,7 +668,7 @@ test("select types match what both drivers return", options, async (t) => {
   }
 });
 
-test("types that depend on the driver are unknown", options, async (t) => {
+test("types that depend on the driver are unknown", async (t) => {
   const { generated, result, schema } = await generate(
     t,
     `create table samples (a interval not null, b point not null, c circle not null, d numeric[] not null);
@@ -685,7 +685,7 @@ test("types that depend on the driver are unknown", options, async (t) => {
   assert.equal(result.warnings.length, 4);
 });
 
-test("both drivers accept the generated insert types", options, async (t) => {
+test("both drivers accept the generated insert types", async (t) => {
   const { generated, schema } = await generate(
     t,
     `create table numbers (big int8 not null, amount numeric not null, price money not null, list int8[] not null, prices money[] not null, updated_at timestamptz not null default now());`,
@@ -768,18 +768,14 @@ test("both drivers accept the generated insert types", options, async (t) => {
   }
 });
 
-test(
-  "postgres.js stringifies JSON strings, pg does not",
-  options,
-  async (t) => {
-    const { schema } = await generate(t, "create table docs (body jsonb);");
-    const bodies: Record<string, unknown> = {};
-    for (const [driver, db] of connectBothDrivers(t, schema)) {
-      await db.deleteFrom("docs").execute();
-      await db.insertInto("docs").values({ body: '{"a":1}' }).execute();
-      const row = await db.selectFrom("docs").selectAll().executeTakeFirst();
-      bodies[driver] = row?.body;
-    }
-    assert.deepEqual(bodies, { pg: { a: 1 }, postgres: '{"a":1}' });
-  },
-);
+test("postgres.js stringifies JSON strings, pg does not", async (t) => {
+  const { schema } = await generate(t, "create table docs (body jsonb);");
+  const bodies: Record<string, unknown> = {};
+  for (const [driver, db] of connectBothDrivers(t, schema)) {
+    await db.deleteFrom("docs").execute();
+    await db.insertInto("docs").values({ body: '{"a":1}' }).execute();
+    const row = await db.selectFrom("docs").selectAll().executeTakeFirst();
+    bodies[driver] = row?.body;
+  }
+  assert.deepEqual(bodies, { pg: { a: 1 }, postgres: '{"a":1}' });
+});
