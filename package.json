@@ -47,15 +47,15 @@
     "pluralize": "8.0.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.4.7",
-    "@types/node": "24.12.4",
-    "@types/pg": "8.20.0",
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
     "@types/pluralize": "0.0.33",
-    "kysely": "0.29.2",
-    "kysely-postgres-js": "3.0.0",
-    "pg": "8.21.0",
-    "postgres": "3.4.9",
-    "typescript": "5.8.3"
+    "kysely": "0.29.9",
+    "kysely-postgres-js": "5.1.0",
+    "pg": "8.23.1",
+    "postgres": "4.3.0",
+    "typescript": "7.0.2"
   },
   "peerDependencies": {
     "kysely": ">=0.27.0",

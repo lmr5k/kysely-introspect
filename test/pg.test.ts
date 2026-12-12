@@ -767,3 +767,19 @@ test("both drivers accept the generated insert types", options, async (t) => {
     ]);
   }
 });
+
+test(
+  "postgres.js stringifies JSON strings, pg does not",
+  options,
+  async (t) => {
+    const { schema } = await generate(t, "create table docs (body jsonb);");
+    const bodies: Record<string, unknown> = {};
+    for (const [driver, db] of connectBothDrivers(t, schema)) {
+      await db.deleteFrom("docs").execute();
+      await db.insertInto("docs").values({ body: '{"a":1}' }).execute();
+      const row = await db.selectFrom("docs").selectAll().executeTakeFirst();
+      bodies[driver] = row?.body;
+    }
+    assert.deepEqual(bodies, { pg: { a: 1 }, postgres: '{"a":1}' });
+  },
+);

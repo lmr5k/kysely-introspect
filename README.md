@@ -44,7 +44,7 @@ import { pgCodegen } from "kysforge/pg";
 const result = await pgCodegen({
   connection: {
     host: "localhost",
-    port: 5432,          // optional, defaults to 5432
+    port: 5432, // optional, defaults to 5432
     database: "my_db",
     user: "dev",
     password: "password",
@@ -187,9 +187,7 @@ const result = await sqliteCodegen({
 
 // `result` is a SqliteCodegenResult with `tables`, `views`, `databasePath`,
 // and a `warnings` array. Errors are thrown rather than logged.
-console.info(
-  `Generated ${result.tables} table(s) and ${result.views} view(s)`,
-);
+console.info(`Generated ${result.tables} table(s) and ${result.views} view(s)`);
 for (const w of result.warnings) console.warn(w);
 ```
 
@@ -234,9 +232,9 @@ overrides: {
 import type { Json, ChatState } from "./json.types.js";
 
 export interface RunsTable {
-  input: ColumnType<Json, string, string>;                                        // jsonb not null
-  output: ColumnType<Json | null, string | null | undefined, string | null>;      // jsonb
-  state: ColumnType<ChatState, string | undefined, string>;                       // jsonb not null default '{}'
+  input: ColumnType<Json, string, string>; // jsonb not null
+  output: ColumnType<Json | null, string | null | undefined, string | null>; // jsonb
+  state: ColumnType<ChatState, string | undefined, string>; // jsonb not null default '{}'
 }
 ```
 

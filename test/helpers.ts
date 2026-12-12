@@ -1,9 +1,13 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import type { TestContext } from "node:test";
-import ts from "typescript";
 
 const TMP_ROOT = path.join(import.meta.dirname, ".tmp");
+const TSC = path.join(
+  import.meta.dirname,
+  "../node_modules/typescript/bin/tsc",
+);
 
 /** Creates a directory inside the repo, so generated files can resolve kysely. */
 export function createTempDir(t: TestContext): string {
@@ -18,28 +22,29 @@ export function typeCheck(
   dir: string,
   files: Record<string, string>,
 ): string[] {
-  const paths = Object.entries(files).map(([name, content]) => {
-    const file = path.join(dir, name);
-    writeFileSync(file, content);
-    return file;
-  });
-  const program = ts.createProgram(paths, {
-    strict: true,
-    noEmit: true,
-    skipLibCheck: true,
-    target: ts.ScriptTarget.ESNext,
-    module: ts.ModuleKind.NodeNext,
-    moduleResolution: ts.ModuleResolutionKind.NodeNext,
-    types: ["node"],
-  });
-  return ts.getPreEmitDiagnostics(program).map((diagnostic) => {
-    const file = diagnostic.file;
-    const line = file?.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
-    const where = file
-      ? `${path.basename(file.fileName)}:${(line?.line ?? 0) + 1} `
-      : "";
-    return `${where}${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`;
-  });
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(path.join(dir, name), content);
+  }
+  writeFileSync(
+    path.join(dir, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        target: "ESNext",
+        module: "NodeNext",
+        types: ["node"],
+      },
+      files: Object.keys(files),
+    }),
+  );
+  const { status, stdout } = spawnSync(
+    process.execPath,
+    [TSC, "-p", dir, "--pretty", "false"],
+    { encoding: "utf8", cwd: dir },
+  );
+  return status === 0 ? [] : stdout.trim().split("\n");
 }
 
 /** Returns the type of a column as written in the generated file. */

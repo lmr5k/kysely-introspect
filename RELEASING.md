@@ -4,7 +4,7 @@ A git tag triggers GitHub Actions, which builds, verifies, and publishes to npm 
 
 ## One-time setup
 
-On npmjs.com → `kysforge` package → *Settings → Trusted Publisher → GitHub Actions*:
+On npmjs.com → `kysforge` package → _Settings → Trusted Publisher → GitHub Actions_:
 
 - Organization or user: `lmr5k`
 - Repository: `kysforge`
@@ -34,10 +34,10 @@ GitHub Actions sees the tag, runs lint, typecheck and tests, builds, and publish
 
 ## What CI does on a `v*` tag
 
-| Job       | What it does                                                                                                  |
-| --------- | ------------------------------------------------------------------------------------------------------------- |
-| `verify`  | `npm ci` + `biome check` + `tsc --noEmit` + tests (also runs on every pull request).                          |
-| `publish` | Verifies tag matches `package.json` version, builds, `npm publish` via OIDC, creates the GitHub release.      |
+| Job       | What it does                                                                                             |
+| --------- | -------------------------------------------------------------------------------------------------------- |
+| `verify`  | `npm ci` + `biome check` + `tsc --noEmit` + tests (also runs on every pull request).                     |
+| `publish` | Verifies tag matches `package.json` version, builds, `npm publish` via OIDC, creates the GitHub release. |
 
 ## Notes
 
