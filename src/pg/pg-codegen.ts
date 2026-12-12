@@ -88,7 +88,8 @@ export interface KysforgePgConfig {
   /**
    * When `true`, database views are introspected and included in the generated
    * `Database` interface as read-only types (`Selectable` only, no `Insertable`
-   * or `Updateable`, since PostgreSQL does not allow inserts/updates on views).
+   * or `Updateable`), even if PostgreSQL could update them. Materialized views
+   * are not included.
    *
    * @default false
    */
