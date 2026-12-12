@@ -30,13 +30,13 @@ Then push:
 git push --follow-tags
 ```
 
-GitHub Actions sees the tag, runs lint + typecheck, builds, and publishes to npm with [provenance](https://docs.npmjs.com/generating-provenance-statements). On success, a GitHub release is created for the tag.
+GitHub Actions sees the tag, runs lint, typecheck and tests, builds, and publishes to npm with [provenance](https://docs.npmjs.com/generating-provenance-statements). On success, a GitHub release is created for the tag.
 
 ## What CI does on a `v*` tag
 
 | Job       | What it does                                                                                                  |
 | --------- | ------------------------------------------------------------------------------------------------------------- |
-| `verify`  | `npm ci` + `biome check` + `tsc --noEmit` (also runs on every pull request).                                  |
+| `verify`  | `npm ci` + `biome check` + `tsc --noEmit` + tests (also runs on every pull request).                          |
 | `publish` | Verifies tag matches `package.json` version, builds, `npm publish` via OIDC, creates the GitHub release.      |
 
 ## Notes
