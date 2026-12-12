@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
@@ -219,4 +219,16 @@ test("column overrides without a column produce a warning", async (t) => {
     'Override for "docs.uid" has no effect - no such column was generated',
     'Override for "docs_view.id" has no effect - no such column was generated',
   ]);
+});
+
+test("a missing database file is an error", async (t) => {
+  const dir = createTempDir(t);
+  const databasePath = path.join(dir, "missing.db");
+  const database = path.join(dir, "database.generated.ts");
+  await assert.rejects(
+    sqliteCodegen({ databasePath, output: { database } }),
+    /database file ".*missing\.db" does not exist/,
+  );
+  assert.equal(existsSync(databasePath), false);
+  assert.equal(existsSync(database), false);
 });

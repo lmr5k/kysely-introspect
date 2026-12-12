@@ -1,6 +1,6 @@
 /** biome-ignore-all lint/suspicious/noExplicitAny: Kysely needs any, schema is unknown at codegen time */
 
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import * as nodePath from "node:path";
 import { Kysely, sql } from "kysely";
 import pluralize from "pluralize";
@@ -184,6 +184,10 @@ function resolveInferredType(col: ColumnMetadata, warnings: string[]): string {
 
 function createDbConnection(config: KysforgeSqliteConfig): Kysely<any> {
   const resolved = nodePath.resolve(process.cwd(), config.databasePath);
+  // node:sqlite would create the file.
+  if (!existsSync(resolved)) {
+    throw new Error(`kysforge: database file "${resolved}" does not exist.`);
+  }
   return new Kysely<any>({
     dialect: new NodeSqliteDialect(resolved),
   });
