@@ -574,7 +574,9 @@ function connectBothDrivers(t: TestContext, schema: string) {
 }
 
 function matchesType(type: string, value: unknown): boolean {
-  if (type === "unknown") return true;
+  if (type === "unknown") {
+    return true;
+  }
   if (type.endsWith("[]")) {
     return (
       Array.isArray(value) &&
@@ -582,8 +584,12 @@ function matchesType(type: string, value: unknown): boolean {
       value.every((item) => matchesType(type.slice(0, -2), item))
     );
   }
-  if (type === "Date") return value instanceof Date;
-  if (type === "Buffer") return Buffer.isBuffer(value);
+  if (type === "Date") {
+    return value instanceof Date;
+  }
+  if (type === "Buffer") {
+    return Buffer.isBuffer(value);
+  }
   return typeof value === type;
 }
 

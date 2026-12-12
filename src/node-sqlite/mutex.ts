@@ -3,7 +3,9 @@ export class Mutex {
   #resolve: (() => void) | undefined;
 
   async lock() {
-    while (this.#promise) await this.#promise;
+    while (this.#promise) {
+      await this.#promise;
+    }
     const { resolve, promise } = Promise.withResolvers<void>();
     this.#promise = promise;
     this.#resolve = resolve;

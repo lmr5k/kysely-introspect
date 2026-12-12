@@ -30,7 +30,12 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      "nursery": {
+        "noFloatingPromises": "error",
+        "noUnsafeTypeAssertion": "error",
+        "useExhaustiveSwitchCases": "error"
+      }
     }
   },
   "javascript": {
@@ -70,7 +75,11 @@
             "noUnreachableSuper": "off"
           },
           "style": {
-            "useConst": "error"
+            "useConst": "error",
+            "useBlockStatements": {
+              "level": "error",
+              "fix": "unsafe"
+            }
           },
           "suspicious": {
             "noClassAssign": "off",
