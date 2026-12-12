@@ -21,6 +21,11 @@ import {
   type TypeOverride,
 } from "../shared/type-overrides.js";
 
+import {
+  findDuplicateNames,
+  findUnmatchedOverrides,
+} from "../shared/warnings.js";
+
 export type { TypeImport, TypeOverride };
 
 // ---------------------------------------------------------------------------
@@ -700,6 +705,13 @@ export async function pgCodegen(
       warnings,
     );
 
+    warnings.push(
+      ...findUnmatchedOverrides(config.overrides?.columns, [
+        ...tables,
+        ...views,
+      ]),
+      ...findDuplicateNames(getDeclaredNames(tables, views, enums)),
+    );
     const databaseFile = generateDatabaseFile(
       tables,
       enums,

@@ -19,6 +19,10 @@ import {
   isTimestampColumn,
   type TypeOverride,
 } from "../shared/type-overrides.js";
+import {
+  findDuplicateNames,
+  findUnmatchedOverrides,
+} from "../shared/warnings.js";
 import { NodeSqliteDialect } from "./node-sqlite-kysely/node-sqlite-dialect.js";
 
 export type { TypeImport, TypeOverride };
@@ -406,6 +410,13 @@ export async function sqliteCodegen(
   try {
     const { tables, views } = await introspectDatabase(db, config);
 
+    warnings.push(
+      ...findUnmatchedOverrides(config.overrides?.columns, [
+        ...tables,
+        ...views,
+      ]),
+      ...findDuplicateNames(getDeclaredNames(tables, views)),
+    );
     const databasePath = nodePath.resolve(
       process.cwd(),
       config.output.database,

@@ -204,3 +204,19 @@ export const key: keyof Database = "my-table";
     [],
   );
 });
+
+test("column overrides without a column produce a warning", async (t) => {
+  const { result } = await generate(
+    t,
+    "create table docs (id int); create view docs_view as select id from docs;",
+    {
+      overrides: {
+        columns: { "docs.id": "Id", "docs.uid": "Id", "docs_view.id": "Id" },
+      },
+    },
+  );
+  assert.deepEqual(result.warnings, [
+    'Override for "docs.uid" has no effect - no such column was generated',
+    'Override for "docs_view.id" has no effect - no such column was generated',
+  ]);
+});

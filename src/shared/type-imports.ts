@@ -27,7 +27,7 @@ const KYSELY_IMPORT: TypeImport = {
 export function renderTypeImports(
   builtIn: TypeImport[],
   configured: TypeImport[],
-  declaredNames: Set<string>,
+  declaredNames: string[],
 ): string {
   const modules = new Map<string, string[]>();
   const origins = new Map<string, string>();
@@ -53,7 +53,7 @@ export function renderTypeImports(
   for (const entry of [KYSELY_IMPORT, ...builtIn]) add(entry);
   for (const entry of configured) {
     add(entry, (local, imported) => {
-      if (!origins.has(local) && !declaredNames.has(local)) return;
+      if (!origins.has(local) && !declaredNames.includes(local)) return;
       throw new Error(
         `kysforge: the import of "${local}" from "${entry.from}" clashes with another type of that name in the generated file. Import it under a different name, e.g. "${imported} as Custom${imported}".`,
       );

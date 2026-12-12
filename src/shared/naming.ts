@@ -44,15 +44,15 @@ export function toEnumEntries(
   });
 }
 
-/** All type names the generated database file declares itself. */
+/** All type names kysforge generates for the given objects. */
 export function getDeclaredNames(
   tables: { name: string }[],
   views: { name: string }[],
-  inlineEnums: { name: string }[] = [],
-): Set<string> {
-  return new Set([
+  enums: { name: string }[] = [],
+): string[] {
+  return [
     "Database",
-    ...inlineEnums.map((e) => toPascalCase(e.name)),
+    ...enums.map((e) => toPascalCase(e.name)),
     ...tables.flatMap(({ name }) => {
       const tableName = toPascalCase(name);
       const singular = pluralize.singular(tableName);
@@ -67,5 +67,5 @@ export function getDeclaredNames(
       const viewName = toPascalCase(name);
       return [`${viewName}View`, pluralize.singular(viewName)];
     }),
-  ]);
+  ];
 }

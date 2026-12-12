@@ -226,7 +226,7 @@ export interface RunsTable {
 }
 ```
 
-A column override wins over a type override, which wins over the built-in mapping. An overridden column no longer produces an unknown data type warning.
+A column override wins over a type override, which wins over the built-in mapping. An overridden column no longer produces an unknown data type warning. A column override that matches no generated column, for example after a rename, produces a warning of its own.
 
 ### One type or three
 

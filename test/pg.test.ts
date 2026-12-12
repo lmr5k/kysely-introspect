@@ -494,3 +494,13 @@ export const states: Record<string, string> = {
     [],
   );
 });
+
+test("colliding type names produce a warning", options, async (t) => {
+  const { result } = await generate(
+    t,
+    `create type user_status as enum ('on'); create table user_statuses (id int);`,
+  );
+  assert.deepEqual(result.warnings, [
+    'Type name "UserStatus" is generated more than once - the generated file will not compile',
+  ]);
+});
