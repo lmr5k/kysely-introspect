@@ -14,9 +14,7 @@ A small, programmatic codegen library. No CLI, no env-var magic, you import a fu
 
 ## Requirements
 
-- Node `>=22`, SQLite codegen uses the built-in `node:sqlite` module:
-  - On Node **22–23**, run your script with `--experimental-sqlite`
-  - On Node **24+**, `node:sqlite` is stable and no flag is needed
+- Node `>=24`
 - `kysely >= 0.27` as a peer dep
 - For PostgreSQL: one of the following drivers as a peer dep (install only the one you use):
   - `pg >=8.00.0`, or
@@ -156,9 +154,6 @@ export interface Database {
 ## SQLite
 
 Uses Node's built-in `node:sqlite`, no native dependency required.
-
-> **Node 22–23:** run your script with `node --experimental-sqlite ...`.
-> **Node 24+:** no flag needed.
 
 ```ts
 import { sqliteCodegen } from "kysforge/sqlite";
