@@ -15,7 +15,7 @@ A small, programmatic codegen library. No CLI, no env-var magic, you import a fu
 ## Requirements
 
 - Node `>=24`
-- `kysely >= 0.27` as a peer dep
+- `kysely >= 0.27` as a peer dep, `>= 0.28` for SQLite
 - For PostgreSQL: one of the following drivers as a peer dep (install only the one you use):
   - `pg >=8.00.0`, or
   - `postgres >=3.4.9` (postgres.js) together with `kysely-postgres-js >=3.0.0`
@@ -159,7 +159,7 @@ Uses Node's built-in `node:sqlite`, no native dependency required.
 import { sqliteCodegen } from "kysforge/sqlite";
 
 const result = await sqliteCodegen({
-  databasePath: "./data/app.db",
+  databasePath: "./data/app.db", // must exist
 
   output: {
     database: "./src/database.generated.ts",
@@ -256,11 +256,23 @@ In **SQLite**, `types` refers to the declared type, regardless of case. `"varcha
 
 ### Timestamp columns
 
-`created_at` columns with a default can be set on insert but not updated. This also holds when their type is overridden, unless a column override in the object form says otherwise. In PostgreSQL, `created_at`, `updated_at` and `deleted_at` columns of a date type with a default also accept strings when writing.
+`created_at` columns with a default can be set on insert but not updated. This also holds when their type is overridden, unless a column override in the object form says otherwise. In PostgreSQL, `created_at`, `updated_at` and `deleted_at` columns of a date type with a default also accept strings when writing. In SQLite, such columns are typed as `string` if their declared type is unknown, for example `DATETIME`.
 
 ### Imports
 
 `from` is written to the generated file as is, so relative paths are relative to that file. Entries for the same module are merged, also with the imports `kysforge` writes itself. If a name is already taken in the generated file, `kysforge` throws without writing anything; import the type under another name then: `types: ["User as AuthUser"]`.
+
+---
+
+## Names
+
+Tables and views become PascalCase interfaces (`user_roles` → `UserRolesTable`) with singular row types (`UserRole`). Characters that are not allowed in a type name are removed, a leading digit gets an underscore: `my-table` → `MyTableTable`, `2fa_codes` → `_2faCodesTable`. Column names and `Database` keys keep the name from the database and are quoted where necessary.
+
+## Limitations
+
+- Schemas are not part of the generated names. Tables, views or types of the same name in several schemas collide. If two type names are the same, the result contains a warning.
+- PostgreSQL partitions are generated as tables of their own, materialized views are not generated.
+- SQLite virtual tables bring along their internal tables, for example `docs_data` and `docs_idx` with FTS5.
 
 ---
 
